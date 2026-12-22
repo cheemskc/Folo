@@ -83,9 +83,11 @@ vi.mock("@follow/store/user/hooks", () => ({
   useWhoami: () => ({ id: "user-1", name: "User" }),
 }))
 
+const payment = vi.hoisted(() => ({ enabled: false }))
+
 vi.mock("~/atoms/server-configs", () => ({
   useIsInMASReview: () => false,
-  useServerConfigs: () => ({ PAYMENT_ENABLED: false }),
+  useIsPaymentEnabled: () => payment.enabled,
 }))
 
 vi.mock("~/hooks/biz/useFeature", () => ({
@@ -143,6 +145,7 @@ describe("ProfileButton", () => {
     container = null
     wallet.set(undefined)
     wallet.enabled = undefined
+    payment.enabled = false
   })
 
   const render = async () => {
@@ -162,7 +165,22 @@ describe("ProfileButton", () => {
   }
   const menuText = () => container!.querySelector("[data-testid=menu]")?.textContent ?? ""
 
-  test("requests the wallet once the pointer reaches the avatar", async () => {
+  test("hides wallet and does not poll wallet API when payment is disabled", async () => {
+    wallet.set([{ powerToken: "1" }])
+    await render()
+    expect(wallet.enabled).toBe(false)
+
+    await act(async () => {
+      trigger().dispatchEvent(new MouseEvent("pointerover", { bubbles: true }))
+    })
+
+    expect(wallet.enabled).toBe(false)
+    await toggleMenu()
+    expect(menuText()).not.toContain(walletLabel)
+  })
+
+  test("requests the wallet once the pointer reaches the avatar when payment is enabled", async () => {
+    payment.enabled = true
     await render()
     expect(wallet.enabled).toBe(false)
 
@@ -173,7 +191,8 @@ describe("ProfileButton", () => {
     expect(wallet.enabled).toBe(true)
   })
 
-  test("lists the wallet entry when the known answer has a power token", async () => {
+  test("lists the wallet entry when payment is enabled and the known answer has a power token", async () => {
+    payment.enabled = true
     wallet.set([{ powerToken: "1" }])
     await render()
 
@@ -183,6 +202,7 @@ describe("ProfileButton", () => {
   })
 
   test("does not insert the wallet entry while the menu is open", async () => {
+    payment.enabled = true
     await render()
     await toggleMenu()
     expect(menuText()).toContain("user_button.profile")

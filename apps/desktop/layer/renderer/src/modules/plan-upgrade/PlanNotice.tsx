@@ -4,7 +4,7 @@ import type { FreeTierPolicy } from "@follow/utils/upgrade"
 import { useEffect, useState } from "react"
 import { useTranslation } from "react-i18next"
 
-import { useIsInMASReview, useServerConfigs } from "~/atoms/server-configs"
+import { useIsInMASReview, useIsPaymentEnabled, useServerConfigs } from "~/atoms/server-configs"
 import { useBillingStatus } from "~/queries/billing"
 
 import { openPlanPage } from "./plan-selection"
@@ -32,6 +32,7 @@ export const PlanNotice = () => {
   const { t } = useTranslation()
   const userId = useWhoami()?.id
   const role = useUserRole()
+  const isPaymentEnabled = useIsPaymentEnabled()
   const isInMASReview = useIsInMASReview()
   const policy = (useServerConfigs() as { FREE_TIER_POLICY?: FreeTierPolicy } | null)
     ?.FREE_TIER_POLICY
@@ -43,7 +44,7 @@ export const PlanNotice = () => {
     : null
   const now = Date.now()
   const notice = (() => {
-    if (!userId || isInMASReview || !status) return null
+    if (!userId || !isPaymentEnabled || isInMASReview || !status) return null
     if (status.unpaidRenewal) return "unpaid_renewal"
     if (graceEndsAt && graceEndsAt <= now && now - graceEndsAt < GRACE_NOTICE_DAYS * DAY)
       return "grace_ended"

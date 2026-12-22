@@ -1,0 +1,343 @@
+import type { UserByokProviderConfig } from "@follow/shared/settings/interface"
+
+import { aiFetch } from "./fetch"
+import type { ResolvedLocalModel } from "./providers"
+import { buildResolvedModelsForProvider } from "./providers"
+
+export interface LocalChatMessage {
+  role: "user" | "assistant"
+  content: string
+}
+
+export interface LocalCompletionOptions {
+  model: ResolvedLocalModel
+  system?: string
+  messages: LocalChatMessage[]
+  temperature?: number
+  maxTokens?: number
+  signal?: AbortSignal
+}
+
+export type LocalStreamDelta =
+  | {
+      type: "text"
+      delta: string
+    }
+  | {
+      type: "reasoning"
+      delta: string
+    }
+
+async function readErrorText(response: Response): Promise<string> {
+  try {
+    const raw = await response.text()
+    try {
+      const parsed = JSON.parse(raw) as {
+        error?: { message?: string } | string
+        message?: string
+      }
+      if (typeof parsed.error === "string") return parsed.error
+      if (parsed.error?.message) return parsed.error.message
+      if (parsed.message) return parsed.message
+    } catch {
+      // keep raw
+    }
+    return raw.slice(0, 400) || `${response.status} ${response.statusText}`
+  } catch {
+    return `${response.status} ${response.statusText}`
+  }
+}
+
+async function* parseSSEDataLines(
+  response: Response,
+  signal?: AbortSignal,
+): AsyncGenerator<string> {
+  if (!response.body) return
+  const reader = response.body.getReader()
+  const decoder = new TextDecoder()
+  let buffer = ""
+
+  try {
+    while (true) {
+      if (signal?.aborted) break
+      const { done, value } = await reader.read()
+      if (done) break
+      buffer += decoder.decode(value, { stream: true })
+      const lines = buffer.split(/\r?\n/)
+      buffer = lines.pop() ?? ""
+
+      for (const rawLine of lines) {
+        const line = rawLine.trim()
+        if (!line || !line.startsWith("data:")) continue
+        const payload = line.slice(5).trim()
+        if (!payload || payload === "[DONE]") continue
+        yield payload
+      }
+    }
+
+    const trailing = buffer.trim()
+    if (trailing.startsWith("data:")) {
+      const payload = trailing.slice(5).trim()
+      if (payload && payload !== "[DONE]") {
+        yield payload
+      }
+    }
+  } finally {
+    reader.releaseLock()
+  }
+}
+
+const resolveOpenAIEndpoint = (baseURL: string) => {
+  if (/\/chat\/completions$/i.test(baseURL)) return baseURL
+  return `${baseURL}/chat/completions`
+}
+
+const resolveAnthropicEndpoint = (baseURL: string) => {
+  if (/\/messages$/i.test(baseURL)) return baseURL
+  if (/\/v1$/i.test(baseURL)) return `${baseURL}/messages`
+  return `${baseURL}/v1/messages`
+}
+
+const resolveGoogleEndpoint = (baseURL: string, modelName: string, stream: boolean) => {
+  const cleanModel = modelName.replace(/^models\//, "")
+  const action = stream ? "streamGenerateContent?alt=sse" : "generateContent"
+  if (/\/v1(?:beta)?$/i.test(baseURL)) {
+    return `${baseURL}/models/${encodeURIComponent(cleanModel)}:${action}`
+  }
+  return `${baseURL}/v1beta/models/${encodeURIComponent(cleanModel)}:${action}`
+}
+
+export async function* streamLocalText(
+  options: LocalCompletionOptions,
+): AsyncGenerator<LocalStreamDelta> {
+  const { model, system, messages, temperature = 0.4, maxTokens, signal } = options
+
+  if (model.protocol === "google") {
+    const url = resolveGoogleEndpoint(model.baseURL, model.modelName, true)
+    const contents = messages.map((msg) => ({
+      role: msg.role === "assistant" ? "model" : "user",
+      parts: [{ text: msg.content }],
+    }))
+
+    const body: Record<string, unknown> = {
+      contents,
+      generationConfig: {
+        temperature,
+        ...(maxTokens ? { maxOutputTokens: maxTokens } : {}),
+      },
+    }
+    if (system?.trim()) {
+      body.systemInstruction = {
+        parts: [{ text: system.trim() }],
+      }
+    }
+
+    const response = await aiFetch(url, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        "x-goog-api-key": model.apiKey,
+        ...model.headers,
+      },
+      body: JSON.stringify(body),
+      signal,
+    })
+
+    if (!response.ok) {
+      throw new Error(
+        `[${model.providerLabel}] ${response.status}: ${await readErrorText(response)}`,
+      )
+    }
+
+    for await (const dataLine of parseSSEDataLines(response, signal)) {
+      try {
+        const parsed = JSON.parse(dataLine) as {
+          candidates?: Array<{
+            content?: {
+              parts?: Array<{ text?: string; thought?: boolean }>
+            }
+          }>
+        }
+        const parts = parsed.candidates?.[0]?.content?.parts ?? []
+        for (const part of parts) {
+          if (!part.text) continue
+          yield {
+            type: part.thought ? "reasoning" : "text",
+            delta: part.text,
+          }
+        }
+      } catch {
+        // Ignore malformed SSE keep-alive lines
+      }
+    }
+    return
+  }
+
+  if (model.protocol === "anthropic") {
+    const url = resolveAnthropicEndpoint(model.baseURL)
+    const body: Record<string, unknown> = {
+      model: model.modelName,
+      max_tokens: maxTokens ?? 4096,
+      temperature,
+      stream: true,
+      messages: messages.map((msg) => ({
+        role: msg.role,
+        content: msg.content,
+      })),
+    }
+    if (system?.trim()) {
+      body.system = system.trim()
+    }
+
+    const response = await aiFetch(url, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        "x-api-key": model.apiKey,
+        "anthropic-version": "2023-06-01",
+        ...model.headers,
+      },
+      body: JSON.stringify(body),
+      signal,
+    })
+
+    if (!response.ok) {
+      throw new Error(
+        `[${model.providerLabel}] ${response.status}: ${await readErrorText(response)}`,
+      )
+    }
+
+    for await (const dataLine of parseSSEDataLines(response, signal)) {
+      try {
+        const parsed = JSON.parse(dataLine) as {
+          type?: string
+          delta?: {
+            type?: string
+            text?: string
+            thinking?: string
+          }
+        }
+        if (parsed.type === "content_block_delta" && parsed.delta) {
+          if (parsed.delta.type === "thinking_delta" && parsed.delta.thinking) {
+            yield { type: "reasoning", delta: parsed.delta.thinking }
+          } else if (parsed.delta.text) {
+            yield { type: "text", delta: parsed.delta.text }
+          }
+        }
+      } catch {
+        // Ignore non-JSON SSE events
+      }
+    }
+    return
+  }
+
+  // OpenAI & OpenAI-compatible protocol (OpenAI, DeepSeek, OpenRouter, SiliconFlow, Ollama, etc.)
+  const url = resolveOpenAIEndpoint(model.baseURL)
+  const openAIMessages: Array<{ role: "system" | "user" | "assistant"; content: string }> = []
+  if (system?.trim()) {
+    openAIMessages.push({ role: "system", content: system.trim() })
+  }
+  for (const msg of messages) {
+    openAIMessages.push({ role: msg.role, content: msg.content })
+  }
+
+  const response = await aiFetch(url, {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      Authorization: `Bearer ${model.apiKey}`,
+      ...model.headers,
+    },
+    body: JSON.stringify({
+      model: model.modelName,
+      messages: openAIMessages,
+      temperature,
+      ...(maxTokens ? { max_tokens: maxTokens } : {}),
+      stream: true,
+    }),
+    signal,
+  })
+
+  if (!response.ok) {
+    throw new Error(`[${model.providerLabel}] ${response.status}: ${await readErrorText(response)}`)
+  }
+
+  const contentType = response.headers.get("content-type") || ""
+  if (!contentType.includes("text/event-stream") && contentType.includes("application/json")) {
+    const json = (await response.json()) as {
+      choices?: Array<{
+        message?: { content?: string; reasoning_content?: string; reasoning?: string }
+      }>
+    }
+    const msg = json.choices?.[0]?.message
+    const reasoning = msg?.reasoning_content || msg?.reasoning
+    if (reasoning) {
+      yield { type: "reasoning", delta: reasoning }
+    }
+    if (msg?.content) {
+      yield { type: "text", delta: msg.content }
+    }
+    return
+  }
+
+  for await (const dataLine of parseSSEDataLines(response, signal)) {
+    try {
+      const parsed = JSON.parse(dataLine) as {
+        choices?: Array<{
+          delta?: {
+            content?: string | null
+            reasoning_content?: string | null
+            reasoning?: string | null
+          }
+        }>
+      }
+      const delta = parsed.choices?.[0]?.delta
+      if (!delta) continue
+      const reasoning = delta.reasoning_content || delta.reasoning
+      if (reasoning) {
+        yield { type: "reasoning", delta: reasoning }
+      }
+      if (delta.content) {
+        yield { type: "text", delta: delta.content }
+      }
+    } catch {
+      // Ignore non-JSON comments
+    }
+  }
+}
+
+export async function completeLocalText(options: LocalCompletionOptions): Promise<string> {
+  let output = ""
+  for await (const chunk of streamLocalText(options)) {
+    if (chunk.type === "text") {
+      output += chunk.delta
+    }
+  }
+  return output.trim()
+}
+
+export async function testProviderConnection(
+  providerConfig: UserByokProviderConfig,
+): Promise<{ model: string; latencyMs: number; reply: string }> {
+  const resolvedList = buildResolvedModelsForProvider(providerConfig)
+  const targetModel = resolvedList[0]
+  if (!targetModel) {
+    throw new Error("Missing API key")
+  }
+
+  const start = performance.now()
+  const reply = await completeLocalText({
+    model: targetModel,
+    messages: [{ role: "user", content: "Reply with OK only." }],
+    temperature: 0,
+    maxTokens: 32,
+    signal: AbortSignal.timeout(20_000),
+  })
+  const latencyMs = Math.round(performance.now() - start)
+
+  return {
+    model: targetModel.modelName,
+    latencyMs,
+    reply: reply || "OK",
+  }
+}

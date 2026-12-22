@@ -6,6 +6,7 @@ import type { FC } from "react"
 import { memo } from "react"
 
 import { useActionLanguage, useGeneralSettingKey } from "~/atoms/settings/general"
+import { useIsLocalByokActive } from "~/lib/local-ai"
 
 import { getItemComponentByView } from "./Items/getItemComponentByView"
 import { EntryItemWrapper } from "./layouts/EntryItemWrapper"
@@ -27,7 +28,8 @@ const EntryItemImpl = memo(function EntryItemImpl({
   const translationMode = useGeneralSettingKey("translationMode")
   const actionLanguage = useActionLanguage()
   const userRole = useUserRole()
-  const shouldPrefetchTranslation = enableTranslation && !isFreeRole(userRole)
+  const isLocalByok = useIsLocalByokActive()
+  const shouldPrefetchTranslation = enableTranslation && (isLocalByok || !isFreeRole(userRole))
   const translation = useEntryTranslation({
     entryId,
     language: actionLanguage,

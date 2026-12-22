@@ -11,6 +11,7 @@ import { useShowAITranslation } from "~/atoms/ai-translation"
 import { useEntryIsInReadability, useEntryIsInReadabilitySuccess } from "~/atoms/readability"
 import { useActionLanguage, useGeneralSettingKey } from "~/atoms/settings/general"
 import { useModalStack } from "~/components/ui/modal/stacked/hooks"
+import { useIsLocalByokActive } from "~/lib/local-ai"
 
 import { ImageGalleryContent } from "./components/ImageGalleryContent"
 
@@ -50,10 +51,11 @@ export const useEntryContent = (entryId: string) => {
 
   const enableTranslation = useShowAITranslation()
   const userRole = useUserRole()
+  const isLocalByok = useIsLocalByokActive()
   // The server's translation experiment lets some free accounts translate the articles they read
   const hasFreeTranslationTrial = useHasFreeTranslationTrial()
   const shouldPrefetchTranslation =
-    enableTranslation && (!isFreeRole(userRole) || hasFreeTranslationTrial)
+    enableTranslation && (isLocalByok || !isFreeRole(userRole) || hasFreeTranslationTrial)
   const actionLanguage = useActionLanguage()
   const translationMode = useGeneralSettingKey("translationMode")
   const contentTranslated = useEntryTranslation({

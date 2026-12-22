@@ -15,28 +15,9 @@ export enum SettingPaidLevels {
 type PartialRecord<K extends PropertyKey, V> = Partial<Record<K, V>>
 
 export const PAID_SETTINGS = {
-  general: {
-    summary: SettingPaidLevels.FreeLimited,
-    translation: SettingPaidLevels.Basic,
-    translationMode: SettingPaidLevels.Basic,
-    hidePrivateSubscriptionsInTimeline: SettingPaidLevels.Basic,
-  },
-  ui: {
-    hideExtraBadge: SettingPaidLevels.Basic,
-    hideRecentReader: SettingPaidLevels.Basic,
-  },
-  integration: {
-    enableCubox: SettingPaidLevels.Basic,
-    enableObsidian: SettingPaidLevels.Basic,
-    enableOutline: SettingPaidLevels.Basic,
-    enableReadwise: SettingPaidLevels.Basic,
-    enableZotero: SettingPaidLevels.Basic,
-    enableInstapaper: SettingPaidLevels.Basic,
-    enableReadeck: SettingPaidLevels.Basic,
-    enableEagle: SettingPaidLevels.Basic,
-    enableQBittorrent: SettingPaidLevels.Basic,
-    enableCustomIntegration: SettingPaidLevels.Basic,
-  },
+  general: {},
+  ui: {},
+  integration: {},
   ai: {},
 } as const satisfies {
   general: PartialRecord<keyof GeneralSettings, SettingPaidLevels>

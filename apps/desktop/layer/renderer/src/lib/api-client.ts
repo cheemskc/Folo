@@ -1,6 +1,7 @@
 import { buildBetterAuthSessionTokenCookieHeader } from "@follow/shared/auth-cookie"
 import { IN_ELECTRON } from "@follow/shared/constants"
 import { env } from "@follow/shared/env.desktop"
+import { setCustomLocalAIActiveChecker } from "@follow/store/context"
 import { whoami } from "@follow/store/user/getters"
 import { userActions } from "@follow/store/user/store"
 import { trackApiConnection } from "@follow/utils/api-connection"
@@ -13,6 +14,7 @@ import { setLoginModalShow } from "~/atoms/user"
 
 import { ipcServices } from "./client"
 import { getAuthSessionToken, getClientId, getSessionId } from "./client-session"
+import { installLocalAIInterceptor, isLocalByokActive } from "./local-ai"
 
 const isElectronRuntime = () => {
   return IN_ELECTRON || (typeof window !== "undefined" && !!window.electron)
@@ -78,6 +80,9 @@ export const followClient = new FollowClient({
 })
 
 export const followApi = followClient.api
+
+installLocalAIInterceptor(followClient)
+setCustomLocalAIActiveChecker(isLocalByokActive)
 
 followClient.addRequestInterceptor(async (ctx) => {
   const { options } = ctx

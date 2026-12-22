@@ -36,3 +36,13 @@ export const api = apiContext.consumer
 export const syncApi = syncApiContext.consumer
 export const authClient = authClientContext.consumer
 export const queryClient = queryClientContext.consumer
+
+let customLocalAIActiveChecker: (() => boolean) | null = null
+
+export const setCustomLocalAIActiveChecker = (checker: (() => boolean) | null) => {
+  customLocalAIActiveChecker = checker
+}
+
+export const isCustomLocalAIActive = (): boolean => {
+  return customLocalAIActiveChecker?.() ?? false
+}

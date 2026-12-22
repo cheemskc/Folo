@@ -232,12 +232,21 @@ export interface AISettings {
   byok: UserByokSettings
 }
 
-export type ByokProviderName = "openai" | "google" | "vercel-ai-gateway" | "openrouter"
+export type ByokProviderName =
+  | "openai"
+  | "deepseek"
+  | "google"
+  | "anthropic"
+  | "openrouter"
+  | "openai-compatible"
+  | "vercel-ai-gateway"
 
 export type UserByokProviderConfig = {
   provider: ByokProviderName
+  name?: string | null
   baseURL?: string | null
   apiKey?: string | null
+  modelName?: string | null
   headers?: Record<string, string>
 }
 

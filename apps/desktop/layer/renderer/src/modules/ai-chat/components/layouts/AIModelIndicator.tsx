@@ -5,6 +5,7 @@ import { cn } from "@follow/utils"
 import { Fragment, memo, useMemo } from "react"
 import { useTranslation } from "react-i18next"
 
+import { useIsPaymentEnabled } from "~/atoms/server-configs"
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -83,6 +84,7 @@ export const AIModelIndicator = memo(({ className, onModelChange }: AIModelIndic
   const { data, changeModel } = useAIModel()
   const { defaultModel, availableModels = [], currentModel, availableModelsMenu = [] } = data || {}
   const role = useUserRole()
+  const isPaymentEnabled = useIsPaymentEnabled()
   const settingModalPresent = useSettingModal()
 
   const { provider, modelName } = useMemo(() => {
@@ -141,8 +143,10 @@ export const AIModelIndicator = memo(({ className, onModelChange }: AIModelIndic
             const { provider: itemProvider, modelName: itemModelName } = parseModelString(value)
             const itemIconClass = providerIcons[itemProvider] || providerIcons.auto
             const isSelected = value === (currentModel || defaultModel)
-            const normalizedPaidLevel = isModelPaidLevel(paidLevel) ? paidLevel : undefined
-            const requiresUpgrade = !hasAccessToPaidLevel(role, normalizedPaidLevel)
+            const normalizedPaidLevel =
+              isPaymentEnabled && isModelPaidLevel(paidLevel) ? paidLevel : undefined
+            const requiresUpgrade =
+              isPaymentEnabled && !hasAccessToPaidLevel(role, normalizedPaidLevel)
 
             const handleModelSelect = () => {
               if (requiresUpgrade) {

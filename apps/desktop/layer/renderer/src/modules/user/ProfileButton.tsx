@@ -11,7 +11,7 @@ import { memo, useCallback, useLayoutEffect, useState } from "react"
 import { useTranslation } from "react-i18next"
 import { useNavigate } from "react-router"
 
-import { useIsInMASReview, useServerConfigs } from "~/atoms/server-configs"
+import { useIsInMASReview, useIsPaymentEnabled } from "~/atoms/server-configs"
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -37,7 +37,7 @@ export type ProfileButtonProps = LoginProps & {
 }
 
 export const ProfileButton: FC<ProfileButtonProps> = memo((props) => {
-  const serverConfig = useServerConfigs()
+  const isPaymentEnabled = useIsPaymentEnabled()
   const { status, session } = useSession()
   const whoami = useWhoami()
   const user = session?.user ?? whoami
@@ -46,14 +46,9 @@ export const ProfileButton: FC<ProfileButtonProps> = memo((props) => {
   const { t } = useTranslation()
   const aiEnabled = useFeature("ai")
   const [dropdown, setDropdown] = useState(false)
-  // The wallet only decides whether the menu lists the wallet entry, so it is not requested on
-  // launch but once the pointer or focus reaches the avatar. The answer is persisted, so later
-  // launches know it before the menu opens.
   const [walletWanted, setWalletWanted] = useState(false)
-  const wallet = useWallet({ enabled: walletWanted || dropdown })
-  const hasPowerToken = !!wallet.data?.[0]?.powerToken
-  // Decided when the menu opens: an answer that arrives while it is open would insert the entry
-  // above Profile and Preferences and move them under the pointer.
+  const wallet = useWallet({ enabled: isPaymentEnabled && (walletWanted || dropdown) })
+  const hasPowerToken = isPaymentEnabled && !!wallet.data?.[0]?.powerToken
   const [showWallet, setShowWallet] = useState(false)
 
   const navigate = useNavigate()
@@ -115,7 +110,7 @@ export const ProfileButton: FC<ProfileButtonProps> = memo((props) => {
             <EllipsisHorizontalTextWithTooltip className="mx-auto max-w-[20ch] truncate text-lg">
               {user?.name}
             </EllipsisHorizontalTextWithTooltip>
-            {!isInMASReview && serverConfig?.PAYMENT_ENABLED ? (
+            {!isInMASReview && isPaymentEnabled ? (
               <UserProBadge
                 role={role}
                 withText
@@ -140,7 +135,7 @@ export const ProfileButton: FC<ProfileButtonProps> = memo((props) => {
 
         <DropdownMenuSeparator />
 
-        {!isInMASReview && serverConfig?.PAYMENT_ENABLED && (
+        {!isInMASReview && isPaymentEnabled && (
           <DropdownMenuItem
             className="pl-3"
             onClick={() => {
@@ -166,7 +161,7 @@ export const ProfileButton: FC<ProfileButtonProps> = memo((props) => {
           </DropdownMenuItem>
         )}
 
-        {!isInMASReview && showWallet && (
+        {!isInMASReview && isPaymentEnabled && showWallet && (
           <DropdownMenuItem
             className="pl-3"
             onClick={() => {

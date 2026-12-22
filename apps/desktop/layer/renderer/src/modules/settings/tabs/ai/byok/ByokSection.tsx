@@ -2,27 +2,17 @@ import { Button } from "@follow/components/ui/button/index.js"
 import { Label } from "@follow/components/ui/label/index.jsx"
 import { Switch } from "@follow/components/ui/switch/index.jsx"
 import type { UserByokProviderConfig } from "@follow/shared/settings/interface"
-import { useUserRole } from "@follow/store/user/hooks"
+import { useQueryClient } from "@tanstack/react-query"
 import { useId } from "react"
 import { useTranslation } from "react-i18next"
 import { toast } from "sonner"
 
-import { useIsPaymentEnabled, useServerConfigs } from "~/atoms/server-configs"
 import { getAISettings, setAISetting, useAISettingValue } from "~/atoms/settings/ai"
 import { useDialog, useModalStack } from "~/components/ui/modal/stacked/hooks"
-import { useSetSettingTab } from "~/modules/settings/modal/context"
 
 import { ByokProviderItem } from "./ByokProviderItem"
 import { ByokProviderModalContent } from "./ByokProviderModalContent"
 import { PROVIDER_OPTIONS } from "./constants"
-
-/** Whether the user's plan includes BYOK, or undefined while the plan is unknown */
-const usePlanIncludesByok = () => {
-  const role = useUserRole()
-  const serverConfigs = useServerConfigs()
-  return serverConfigs?.PAYMENT_PLAN_LIST.find((plan) => plan.role === role)?.limit
-    .AI_BRING_YOUR_OWN_KEY
-}
 
 export const ByokSection = () => {
   const { t } = useTranslation("ai")
@@ -30,19 +20,24 @@ export const ByokSection = () => {
   const byok = aiSettings.byok ?? { enabled: false, providers: [] }
   const { present } = useModalStack()
   const { ask } = useDialog()
+  const queryClient = useQueryClient()
   const enabledSwitchId = useId()
-  // The server ignores the keys of a plan without BYOK. Keys saved before stay listed so they
-  // can be removed, and BYOK can still be turned off.
-  const isNotInPlan = usePlanIncludesByok() === false
-  const isPaymentEnabled = useIsPaymentEnabled()
-  const setTab = useSetSettingTab()
+
+  const refreshAIConfig = () => {
+    void queryClient.invalidateQueries({ queryKey: ["aiConfiguration"] })
+  }
 
   const handleToggleEnabled = (enabled: boolean) => {
     setAISetting("byok", {
       ...byok,
       enabled,
     })
+    refreshAIConfig()
   }
+
+  const canAddMoreProviders = PROVIDER_OPTIONS.some(
+    (opt) => opt.allowMultiple || !byok.providers.some((p) => p.provider === opt.value),
+  )
 
   const handleAddProvider = () => {
     const currentByok = getAISettings().byok ?? { enabled: false, providers: [] }
@@ -58,8 +53,10 @@ export const ByokSection = () => {
             const updatedByok = getAISettings().byok ?? { enabled: false, providers: [] }
             setAISetting("byok", {
               ...updatedByok,
+              enabled: true,
               providers: [...updatedByok.providers, provider],
             })
+            refreshAIConfig()
             toast.success(t("byok.providers.added"))
             dismiss()
           }}
@@ -71,7 +68,6 @@ export const ByokSection = () => {
 
   const handleEditProvider = (index: number, provider: UserByokProviderConfig) => {
     const currentByok = getAISettings().byok ?? { enabled: false, providers: [] }
-    // Exclude the current provider being edited from configured list
     const configuredProviders = currentByok.providers
       .filter((_, i) => i !== index)
       .map((p) => p.provider)
@@ -90,6 +86,7 @@ export const ByokSection = () => {
               ...updatedByok,
               providers: updatedProviders,
             })
+            refreshAIConfig()
             toast.success(t("byok.providers.updated"))
             dismiss()
           }}
@@ -115,6 +112,7 @@ export const ByokSection = () => {
         ...currentByok,
         providers: updatedProviders,
       })
+      refreshAIConfig()
       toast.success(t("byok.providers.deleted"))
     }
   }
@@ -127,38 +125,21 @@ export const ByokSection = () => {
             <Label htmlFor={enabledSwitchId} className="text-sm font-medium text-text">
               {t("byok.enabled")}
             </Label>
-            <div className="text-xs text-text-secondary">
-              {t("byok.description")}
-              {isNotInPlan && (
-                <>
-                  <span className="text-red"> {t("byok.not_in_plan")}</span>
-                  {isPaymentEnabled && (
-                    <button
-                      type="button"
-                      className="ml-1 text-accent hover:underline"
-                      onClick={() => setTab("plan")}
-                    >
-                      {t("subscription.actions.upgrade", { ns: "settings" })}
-                    </button>
-                  )}
-                </>
-              )}
-            </div>
+            <div className="text-xs text-text-secondary">{t("byok.description")}</div>
           </div>
           <Switch
             id={enabledSwitchId}
             checked={byok.enabled}
             onCheckedChange={handleToggleEnabled}
-            disabled={isNotInPlan && !byok.enabled}
           />
         </div>
       </div>
 
-      {(byok.enabled || (isNotInPlan && byok.providers.length > 0)) && (
+      {(byok.enabled || byok.providers.length > 0) && (
         <>
           <div className="flex items-center justify-between">
             <Label className="text-sm font-medium text-text">{t("byok.providers.title")}</Label>
-            {!isNotInPlan && byok.providers.length < PROVIDER_OPTIONS.length && (
+            {canAddMoreProviders && (
               <Button variant="outline" size="sm" onClick={handleAddProvider}>
                 <i className="i-mgc-add-cute-re mr-2 size-4" />
                 {t("byok.providers.add")}
@@ -166,7 +147,7 @@ export const ByokSection = () => {
             )}
           </div>
 
-          {byok.providers.length === 0 && !isNotInPlan && (
+          {byok.providers.length === 0 && (
             <div className="py-8 text-center">
               <div className="mx-auto mb-3 flex size-12 items-center justify-center rounded-full bg-fill-secondary">
                 <i className="i-mgc-key-2-cute-re size-6 text-text" />
@@ -178,13 +159,13 @@ export const ByokSection = () => {
             </div>
           )}
 
-          <div className="!mt-2 space-y-4">
+          <div className="!mt-2 space-y-3">
             {byok.providers.map((provider, index) => (
               <ByokProviderItem
-                key={index}
+                key={`${provider.provider}-${index}`}
                 provider={provider}
                 onDelete={() => handleDeleteProvider(index)}
-                onEdit={isNotInPlan ? undefined : () => handleEditProvider(index, provider)}
+                onEdit={() => handleEditProvider(index, provider)}
               />
             ))}
           </div>

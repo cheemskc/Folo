@@ -3,6 +3,8 @@ import type { HttpChatTransportInitOptions, UIMessageChunk } from "ai"
 import { HttpChatTransport, parseJsonEventStream, uiMessageChunkSchema } from "ai"
 import { t } from "i18next"
 
+import { createLocalAwareChatFetch } from "~/lib/local-ai"
+
 import { getAIModelState } from "../atoms/session"
 import { AIPersistService } from "../services"
 import { createChatStreamTimeout } from "../utils/chat-stream-timeout"
@@ -51,9 +53,10 @@ export function createChatTransport({ onValue, titleHandler }: CreateChatTranspo
   return new ExtendChatTransport({
     onValue,
     titleHandler,
-    // Custom fetch configuration
+    // Custom fetch configuration (routes locally when BYOK is enabled)
     api: `${env.VITE_API_URL}/ai/chat`,
     credentials: "include",
+    fetch: createLocalAwareChatFetch(),
     // Add selected model to request body
     body: () => {
       const modelState = getAIModelState()

@@ -45,14 +45,12 @@ export const getIsInMASReview = () => {
   })
 }
 
+// Personal Edition: payment, paywall prompts, and plan upsells are disabled globally
 export const useIsPaymentEnabled = () => {
-  const serverConfigs = useServerConfigs()
-  const isInMASReview = useIsInMASReview()
-  return !isInMASReview && serverConfigs?.PAYMENT_ENABLED
+  useServerConfigs()
+  return false
 }
 
 export const getIsPaymentEnabled = () => {
-  const serverConfigs = getServerConfigs()
-  const isInMASReview = getIsInMASReview()
-  return !isInMASReview && serverConfigs?.PAYMENT_ENABLED
+  return false
 }

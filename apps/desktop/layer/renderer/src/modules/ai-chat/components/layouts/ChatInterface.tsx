@@ -24,6 +24,7 @@ import { ErrorBoundary } from "~/components/common/ErrorBoundary"
 import { ROUTE_FEED_IN_FOLDER } from "~/constants"
 import { getRouteParams } from "~/hooks/biz/useRouteParams"
 import { useRequireLogin } from "~/hooks/common/useRequireLogin"
+import { useIsLocalByokActive } from "~/lib/local-ai"
 import { useAutoScroll } from "~/modules/ai-chat/hooks/useAutoScroll"
 import { useLoadMessages } from "~/modules/ai-chat/hooks/useLoadMessages"
 import { useMainEntryId } from "~/modules/ai-chat/hooks/useMainEntryId"
@@ -263,13 +264,12 @@ const ChatInterfaceContent = ({ centerInputOnEmpty, visualOffsetY }: ChatInterfa
   const { handleScroll } = useAttachScrollBeyond()
 
   const { data: configuration } = useAIConfiguration()
+  const isLocalByok = useIsLocalByokActive()
   const shouldHideResetDetails = userRole ? isFreeRole(userRole) : false
 
-  const { isRateLimited, rateLimitMessage } = useRateLimitInfo(
-    error,
-    configuration,
-    shouldHideResetDetails,
-  )
+  const rawRateLimitInfo = useRateLimitInfo(error, configuration, shouldHideResetDetails)
+  const isRateLimited = isLocalByok ? false : rawRateLimitInfo.isRateLimited
+  const rateLimitMessage = isLocalByok ? null : rawRateLimitInfo.rateLimitMessage
 
   return (
     <div className="flex size-full flex-col @container">

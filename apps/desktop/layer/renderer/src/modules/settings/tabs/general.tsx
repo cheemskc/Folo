@@ -1,14 +1,8 @@
 import { ResponsiveSelect } from "@follow/components/ui/select/responsive.js"
-import { UserRole } from "@follow/constants"
 import { useTypeScriptHappyCallback } from "@follow/hooks"
 import { ACTION_LANGUAGE_MAP } from "@follow/shared"
 import { IN_ELECTRON } from "@follow/shared/constants"
 import { START_IN_TRAY_ARGS } from "@follow/shared/desktop-launch"
-import {
-  useFreeTranslationAllowance,
-  useHasFreeTranslationTrial,
-  useUserRole,
-} from "@follow/store/user/hooks"
 import { cn } from "@follow/utils/utils"
 import { useQuery } from "@tanstack/react-query"
 import dayjs from "dayjs"
@@ -19,7 +13,6 @@ import { useTranslation } from "react-i18next"
 import { currentSupportedLanguages } from "~/@types/constants"
 import { defaultResources } from "~/@types/default-resource"
 import { langLoadingLockMapAtom } from "~/atoms/lang"
-import { useIsPaymentEnabled } from "~/atoms/server-configs"
 import {
   DEFAULT_ACTION_LANGUAGE,
   getGeneralSettings,
@@ -36,9 +29,8 @@ import { ipcServices } from "~/lib/client"
 import { setTranslationCache } from "~/modules/entry-content/atoms"
 import { fetchTtsVoices } from "~/modules/player/tts-service"
 
-import { PaidBadge, SettingDescription, SettingInput, SettingSwitch } from "../control"
+import { SettingDescription, SettingInput, SettingSwitch } from "../control"
 import { createSetting } from "../helper/builder"
-import { SettingPaidLevels } from "../helper/setting-builder"
 import {
   useWrapEnhancedSettingItem,
   WrapEnhancedSettingTab,
@@ -84,21 +76,10 @@ export const SettingGeneral = () => {
     WrapEnhancedSettingTab.General,
   )
 
-  // The server's translation experiment lets some free accounts translate the articles they open:
-  // their own switch, on unless turned off, stands for the paid plans' one
-  const freeTranslationAllowance = useFreeTranslationAllowance()
-  const hasFreeTranslationTrial = useHasFreeTranslationTrial()
-  const translationSetting = hasFreeTranslationTrial
-    ? defineSettingItem("freeTranslationTrial", {
-        label: t("general.action.translation.label"),
-        description: t("general.action.translation.free_trial", {
-          articles: freeTranslationAllowance,
-        }),
-      })
-    : defineSettingItem("translation", {
-        label: t("general.action.translation.label"),
-        description: t("general.action.translation.description"),
-      })
+  const translationSetting = defineSettingItem("translation", {
+    label: t("general.action.translation.label"),
+    description: t("general.action.translation.description"),
+  })
 
   const { ask } = useDialog()
   const reRenderKey = useGeneralSettingKey("enhancedSettings")
@@ -131,9 +112,7 @@ export const SettingGeneral = () => {
             label: t("general.action.summary.label"),
             description: t("general.action.summary.description"),
           }),
-          hasFreeTranslationTrial && translationSetting
-            ? { ...translationSetting, paidLevel: SettingPaidLevels.FreeLimited }
-            : translationSetting,
+          translationSetting,
           TranslationModeSelector,
           ActionLanguageSelector,
 
@@ -334,16 +313,12 @@ export const LanguageSelector = ({
 const TranslationModeSelector = () => {
   const { t } = useTranslation("settings")
   const translationMode = useGeneralSettingKey("translationMode")
-  const role = useUserRole()
-  const isPaymentEnabled = useIsPaymentEnabled()
-  const disabledForRole = role === UserRole.Free && isPaymentEnabled
 
   return (
     <>
       <div className="mt-4 flex items-center justify-between">
         <span className="flex shrink-0 items-center gap-1 text-sm font-medium">
           <span>{t("general.translation_mode.label")}</span>
-          <PaidBadge paidLevel={SettingPaidLevels.Basic} />
         </span>
         <ResponsiveSelect
           size="sm"
@@ -357,7 +332,6 @@ const TranslationModeSelector = () => {
             { label: t("general.translation_mode.bilingual"), value: "bilingual" },
             { label: t("general.translation_mode.translation-only"), value: "translation-only" },
           ]}
-          disabled={disabledForRole}
         />
       </div>
       <SettingDescription>{t("general.translation_mode.description")}</SettingDescription>

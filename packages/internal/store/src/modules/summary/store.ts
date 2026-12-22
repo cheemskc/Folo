@@ -6,7 +6,7 @@ import type { UpgradeRequirement } from "@follow/utils/upgrade"
 import { AI_NO_ACCESS_ERROR_CODE, getUpgradeRequirement } from "@follow/utils/upgrade"
 import { FollowAPIError } from "@follow-app/client-sdk"
 
-import { api } from "../../context"
+import { api, isCustomLocalAIActive } from "../../context"
 import type { Hydratable, Resetable } from "../../lib/base"
 import { createImmerSetter, createTransaction, createZustandStore } from "../../lib/helper"
 import { getEntry } from "../entry/getter"
@@ -141,6 +141,7 @@ export const setSummaryLimit = (limit: SummaryLimit | null) => {
 
 /** The limit that still holds: the same UTC day, and the plan the account is still on */
 export const getActiveSummaryLimit = (now = new Date()) => {
+  if (isCustomLocalAIActive()) return null
   const { limit } = get()
   if (!limit || limit.day !== utcDay(now)) return null
   return limit.role === useUserStore.getState().role ? limit : null

@@ -1,7 +1,7 @@
 import { cn } from "@follow/utils"
 import { m } from "motion/react"
 
-import { useIsInMASReview } from "~/atoms/server-configs"
+import { useIsInMASReview, useIsPaymentEnabled } from "~/atoms/server-configs"
 import { useI18n } from "~/hooks/common/useI18n"
 import { useSettingModal } from "~/modules/settings/modal/useSettingModal"
 
@@ -18,8 +18,9 @@ export const RateLimitNotice = ({ className, message }: RateLimitNoticeProps) =>
   const t = useI18n()
   const settingModalPresent = useSettingModal()
   const isInMASReview = useIsInMASReview()
+  const isPaymentEnabled = useIsPaymentEnabled()
 
-  if (!message || isInMASReview) {
+  if (!message || isInMASReview || !isPaymentEnabled) {
     return
   }
 

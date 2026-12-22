@@ -11,6 +11,9 @@ import {
 import type { ByokProviderName, UserByokProviderConfig } from "@follow/shared/settings/interface"
 import { useState } from "react"
 import { useTranslation } from "react-i18next"
+import { toast } from "sonner"
+
+import { getByokProviderPreset, isByokProviderUsable, testProviderConnection } from "~/lib/local-ai"
 
 import { PROVIDER_OPTIONS } from "./constants"
 
@@ -31,46 +34,83 @@ export const ByokProviderModalContent = ({
 }: ByokProviderModalContentProps) => {
   const { t } = useTranslation("ai")
 
-  // Filter out already configured providers, but keep the current one if editing
   const availableProviders = PROVIDER_OPTIONS.filter(
-    (option) => !configuredProviders.includes(option.value) || option.value === provider?.provider,
+    (option) =>
+      option.allowMultiple ||
+      !configuredProviders.includes(option.value) ||
+      option.value === provider?.provider,
   )
 
-  // Get the first available provider or fallback to the current one
-  const defaultProvider = availableProviders[0]?.value ?? provider?.provider ?? "openai"
+  const defaultProvider = provider?.provider ?? availableProviders[0]?.value ?? "openai"
 
   const [formData, setFormData] = useState<UserByokProviderConfig>({
-    provider: provider?.provider ?? defaultProvider,
+    provider: defaultProvider,
+    name: provider?.name ?? null,
     baseURL: provider?.baseURL ?? null,
     apiKey: provider?.apiKey ?? null,
+    modelName: provider?.modelName ?? null,
     headers: provider?.headers ?? {},
   })
   const [isApiKeyMissing, setIsApiKeyMissing] = useState(false)
+  const [isTesting, setIsTesting] = useState(false)
+
+  const activePreset = getByokProviderPreset(formData.provider)
+
+  const buildCleanedConfig = (): UserByokProviderConfig | null => {
+    if (!formData.provider) return null
+    const cleaned: UserByokProviderConfig = {
+      ...formData,
+      name: formData.name?.trim() || null,
+      baseURL: formData.baseURL?.trim() || null,
+      apiKey: formData.apiKey?.trim() || null,
+      modelName: formData.modelName?.trim() || null,
+    }
+    if (!isByokProviderUsable(cleaned)) {
+      setIsApiKeyMissing(true)
+      return null
+    }
+    return cleaned
+  }
+
+  const handleTestConnection = async () => {
+    const cleaned = buildCleanedConfig()
+    if (!cleaned) return
+
+    setIsTesting(true)
+    try {
+      const result = await testProviderConnection(cleaned)
+      toast.success(
+        t("byok.providers.form.test_success", {
+          model: result.model,
+          latency: result.latencyMs,
+        }),
+      )
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error)
+      toast.error(t("byok.providers.form.test_failed", { error: message }))
+    } finally {
+      setIsTesting(false)
+    }
+  }
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault()
-    if (!formData.provider) {
-      return
-    }
-    // The server skips providers without a key, so one saved without it would never be used
-    const apiKey = formData.apiKey?.trim()
-    if (!apiKey) {
-      setIsApiKeyMissing(true)
-      return
-    }
-    onSave({ ...formData, apiKey })
+    const cleaned = buildCleanedConfig()
+    if (!cleaned) return
+    onSave(cleaned)
   }
 
   return (
-    <form onSubmit={handleSubmit} className="min-w-[40ch] space-y-4">
+    <form onSubmit={handleSubmit} className="min-w-[44ch] max-w-lg space-y-4">
       <div className="space-y-2">
         <Label htmlFor="provider">{t("byok.providers.form.provider")}</Label>
         <Select
           value={formData.provider}
           disabled={availableProviders.length === 0}
-          onValueChange={(value) =>
+          onValueChange={(value) => {
+            setIsApiKeyMissing(false)
             setFormData({ ...formData, provider: value as ByokProviderName })
-          }
+          }}
         >
           <SelectTrigger id="provider">
             <SelectValue />
@@ -86,20 +126,56 @@ export const ByokProviderModalContent = ({
       </div>
 
       <div className="space-y-2">
+        <Label htmlFor="displayName">{t("byok.providers.form.display_name")}</Label>
+        <Input
+          id="displayName"
+          type="text"
+          placeholder={t("byok.providers.form.display_name_placeholder", {
+            provider: activePreset.label,
+          })}
+          value={formData.name ?? ""}
+          onChange={(e) =>
+            setFormData({
+              ...formData,
+              name: e.target.value || null,
+            })
+          }
+        />
+      </div>
+
+      <div className="space-y-2">
         <Label htmlFor="baseURL">{t("byok.providers.form.base_url")}</Label>
         <Input
           id="baseURL"
           type="url"
-          placeholder={t("byok.providers.form.base_url_placeholder")}
+          placeholder={activePreset.defaultBaseURL}
           value={formData.baseURL ?? ""}
-          onChange={(e) =>
+          onChange={(e) => {
+            setIsApiKeyMissing(false)
             setFormData({
               ...formData,
               baseURL: e.target.value || null,
             })
-          }
+          }}
         />
         <p className="text-xs text-text-secondary">{t("byok.providers.form.base_url_help")}</p>
+      </div>
+
+      <div className="space-y-2">
+        <Label htmlFor="modelName">{t("byok.providers.form.model_name")}</Label>
+        <Input
+          id="modelName"
+          type="text"
+          placeholder={activePreset.modelPlaceholder}
+          value={formData.modelName ?? ""}
+          onChange={(e) =>
+            setFormData({
+              ...formData,
+              modelName: e.target.value || null,
+            })
+          }
+        />
+        <p className="text-xs text-text-secondary">{t("byok.providers.form.model_name_help")}</p>
       </div>
 
       <div className="space-y-2">
@@ -107,7 +183,6 @@ export const ByokProviderModalContent = ({
         <Input
           id="apiKey"
           type="password"
-          aria-required
           aria-invalid={isApiKeyMissing}
           placeholder={t("byok.providers.form.api_key_placeholder")}
           value={formData.apiKey ?? ""}
@@ -125,11 +200,23 @@ export const ByokProviderModalContent = ({
         <p className="text-xs text-text-secondary">{t("byok.providers.form.api_key_help")}</p>
       </div>
 
-      <div className="flex justify-end gap-2">
-        <Button type="button" variant="ghost" onClick={onCancel}>
-          {t("words.cancel", { ns: "common" })}
+      <div className="flex items-center justify-between gap-2 pt-1">
+        <Button
+          type="button"
+          variant="outline"
+          isLoading={isTesting}
+          onClick={handleTestConnection}
+        >
+          <i className="i-mgc-flash-cute-re mr-1.5 size-4" />
+          {t("byok.providers.form.test_connection")}
         </Button>
-        <Button type="submit">{t("words.save", { ns: "common" })}</Button>
+
+        <div className="flex items-center gap-2">
+          <Button type="button" variant="ghost" onClick={onCancel}>
+            {t("words.cancel", { ns: "common" })}
+          </Button>
+          <Button type="submit">{t("words.save", { ns: "common" })}</Button>
+        </div>
       </div>
     </form>
   )

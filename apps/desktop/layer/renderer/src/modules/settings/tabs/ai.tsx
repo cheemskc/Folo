@@ -1,6 +1,7 @@
 import { Label } from "@follow/components/ui/label/index.js"
 import { useTranslation } from "react-i18next"
 
+import { useIsPaymentEnabled } from "~/atoms/server-configs"
 import { setAISetting, useAISettingValue } from "~/atoms/settings/ai"
 
 import { createDefineSettingItem } from "../helper/builder"
@@ -23,11 +24,18 @@ export const AI_SETTING_SECTION_IDS = {
 
 export const SettingAI = () => {
   const { t } = useTranslation("ai")
+  const isPaymentEnabled = useIsPaymentEnabled()
 
   return (
     <div className="mt-4">
       <SettingBuilder
         settings={[
+          {
+            type: "title",
+            value: t("byok.title"),
+          },
+          ByokSection,
+
           {
             type: "title",
             value: t("features.title"),
@@ -57,12 +65,12 @@ export const SettingAI = () => {
           },
           AIShortcutsSection,
 
-          {
+          isPaymentEnabled && {
             type: "title",
             value: t("tasks.section.title"),
             id: AI_SETTING_SECTION_IDS.tasks,
           },
-          TaskSchedulingSection,
+          isPaymentEnabled && TaskSchedulingSection,
 
           {
             type: "title",
@@ -70,17 +78,11 @@ export const SettingAI = () => {
           },
           MCPServicesSection,
 
-          {
-            type: "title",
-            value: t("byok.title"),
-          },
-          ByokSection,
-
-          {
+          isPaymentEnabled && {
             type: "title",
             value: t("usage_analysis.title"),
           },
-          UsageAnalysisSection,
+          isPaymentEnabled && UsageAnalysisSection,
           AISecurityDisclosureSection,
         ]}
       />

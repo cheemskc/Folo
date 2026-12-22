@@ -24,7 +24,7 @@ describe("the free translation trial", () => {
     useUserStore.setState({ role: null, whoami: null })
   })
 
-  it("is on by default, and a free account may turn it off but not AI translation on", () => {
+  it("is on by default, and a free account in Personal Edition can enable AI translation directly", () => {
     signIn(UserRole.Free)
 
     expect(getGeneralSettings().freeTranslationTrial).toBe(true)
@@ -32,7 +32,7 @@ describe("the free translation trial", () => {
     setGeneralSetting("freeTranslationTrial", false)
     setGeneralSetting("translation", true)
 
-    expect(getGeneralSettings()).toMatchObject({ freeTranslationTrial: false, translation: false })
+    expect(getGeneralSettings()).toMatchObject({ freeTranslationTrial: false, translation: true })
   })
 
   // Paying used to stop the translations the trial made, as the paid setting was off

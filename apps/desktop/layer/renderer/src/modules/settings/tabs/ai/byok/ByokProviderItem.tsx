@@ -3,45 +3,60 @@ import { Tooltip, TooltipContent, TooltipTrigger } from "@follow/components/ui/t
 import type { UserByokProviderConfig } from "@follow/shared/settings/interface"
 import { useTranslation } from "react-i18next"
 
+import { getByokProviderPreset, isByokProviderUsable, parseProviderModelList } from "~/lib/local-ai"
+
 interface ByokProviderItemProps {
   provider: UserByokProviderConfig
   onDelete: () => void
-  /** Without it the provider can only be deleted */
   onEdit?: () => void
-}
-
-const PROVIDER_LABELS: Record<string, string> = {
-  openai: "OpenAI",
-  google: "Google",
-  "vercel-ai-gateway": "Vercel AI Gateway",
-  openrouter: "OpenRouter",
 }
 
 export const ByokProviderItem = ({ provider, onEdit, onDelete }: ByokProviderItemProps) => {
   const { t } = useTranslation("ai")
 
-  const providerLabel = PROVIDER_LABELS[provider.provider] || provider.provider
+  const preset = getByokProviderPreset(provider.provider)
+  const providerLabel = provider.name?.trim() || preset.label
+  const usable = isByokProviderUsable(provider)
+  const models = parseProviderModelList(provider)
+  const displayBaseURL = provider.baseURL?.trim() || preset.defaultBaseURL
 
   return (
     <div className="group -ml-3 rounded-lg border border-border p-3 transition-colors hover:bg-material-medium">
-      <div className="flex items-center justify-between">
-        <div className="flex-1">
-          <div className="flex items-center gap-2">
+      <div className="flex items-start justify-between gap-3">
+        <div className="min-w-0 flex-1 space-y-1.5">
+          <div className="flex flex-wrap items-center gap-2">
             <h4 className="text-sm font-medium text-text">{providerLabel}</h4>
-            {/* A provider without a key is skipped by the server, so it is not configured */}
-            {provider.apiKey ? (
-              <span className="inline-flex rounded-full bg-accent/10 px-2 py-1 text-xs text-accent">
+            {provider.name?.trim() && (
+              <span className="rounded bg-fill-secondary px-1.5 py-0.5 text-[11px] text-text-secondary">
+                {preset.label}
+              </span>
+            )}
+            {usable ? (
+              <span className="inline-flex rounded-full bg-accent/10 px-2 py-0.5 text-xs text-accent">
                 {t("byok.providers.configured")}
               </span>
             ) : (
-              <span className="inline-flex rounded-full bg-orange/10 px-2 py-1 text-xs text-orange">
+              <span className="inline-flex rounded-full bg-orange/10 px-2 py-0.5 text-xs text-orange">
                 {t("byok.providers.missing_api_key")}
               </span>
             )}
           </div>
+
+          <div className="flex flex-wrap items-center gap-1.5">
+            {models.map((m) => (
+              <span
+                key={m}
+                className="inline-flex items-center rounded-md border border-border/70 bg-fill-tertiary px-2 py-0.5 font-mono text-[11px] text-text-secondary"
+              >
+                {m}
+              </span>
+            ))}
+          </div>
+
+          <p className="truncate text-[11px] text-text-tertiary">{displayBaseURL}</p>
         </div>
 
-        <div className="ml-4 flex items-center gap-1 opacity-60 transition-opacity group-hover:opacity-100">
+        <div className="flex shrink-0 items-center gap-1 opacity-60 transition-opacity group-hover:opacity-100">
           {onEdit && (
             <Tooltip delayDuration={300}>
               <TooltipTrigger asChild>

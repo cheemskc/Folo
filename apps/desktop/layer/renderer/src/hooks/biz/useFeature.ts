@@ -30,6 +30,9 @@ const checkFeatureEnabled = (
   }
 
   const serverConfigKey = featureConfigMap[feature]
+  if (feature === "ai" && !serverConfigs) {
+    return true
+  }
   return !!(serverConfigKey && serverConfigs?.[serverConfigKey])
 }
 

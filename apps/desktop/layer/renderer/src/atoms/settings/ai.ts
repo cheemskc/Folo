@@ -142,8 +142,8 @@ export const {
   useSettingValue: useAISettingValue,
   settingAtom: __aiSettingAtom,
 } = createSettingAtom("ai", createDefaultSettings)
-/** Device-local AI settings: every other AI setting syncs to the account. */
-export const aiLocalOnlyKeys: (keyof AISettings)[] = []
+/** Device-local AI settings: BYOK keys stay strictly local and never upload to Folo's server. */
+export const aiLocalOnlyKeys: (keyof AISettings)[] = ["byok"]
 
 export const syncServerShortcuts = (
   serverShortcuts: readonly ServerShortcutConfig[] | null | undefined,

@@ -8,7 +8,7 @@ import type { UpgradeRequirement } from "@follow/utils/upgrade"
 import { getUpgradeRequirement } from "@follow/utils/upgrade"
 import { create, indexedResolver, windowScheduler } from "@yornaath/batshit"
 
-import { api } from "../../context"
+import { api, isCustomLocalAIActive } from "../../context"
 import type { Hydratable, Resetable } from "../../lib/base"
 import { createImmerSetter, createTransaction, createZustandStore } from "../../lib/helper"
 import { readNdjsonStream } from "../../lib/stream"
@@ -272,8 +272,15 @@ class TranslationSyncService {
     const { role: userRole, freeTranslationAllowance = 0 } = useUserStore.getState()
 
     // The free plan translates only with the allowance of the server's experiment, and only the
-    // article being read: the titles of a timeline would use up its articles before one is opened
-    if (userRole === UserRole.Free && (freeTranslationAllowance <= 0 || !withContent)) return null
+    // article being read: the titles of a timeline would use up its articles before one is opened.
+    // Bypassed when local BYOK AI is active.
+    if (
+      !isCustomLocalAIActive() &&
+      userRole === UserRole.Free &&
+      (freeTranslationAllowance <= 0 || !withContent)
+    ) {
+      return null
+    }
     const translationMode = mode ?? "bilingual"
     await this.ensureMode(translationMode)
 
