@@ -1,5 +1,6 @@
 import { isMobile } from "@follow/components/hooks/useMobile.js"
-import { FeedViewType, getView, UserRole } from "@follow/constants"
+import type { FeedViewType } from "@follow/constants"
+import { getView, UserRole } from "@follow/constants"
 import { IN_ELECTRON } from "@follow/shared/constants"
 import { useIsEntryStarred } from "@follow/store/collection/hooks"
 import { isOnboardingEntryUrl } from "@follow/store/constants/onboarding"
@@ -389,12 +390,7 @@ export const useEntryActions = ({ entryId, view }: { entryId: string; view: Feed
       new EntryActionMenuItem({
         id: COMMAND_ID.entry.toggleAITranslation,
         onClick: runCmdFn(COMMAND_ID.entry.toggleAITranslation, []),
-        hide:
-          isShowAITranslationAuto ||
-          ([FeedViewType.SocialMedia, FeedViewType.Videos] as (number | undefined)[]).includes(
-            view,
-          ),
-        active: isShowAITranslationOnce,
+        active: isShowAITranslationAuto || isShowAITranslationOnce,
         entryId,
       }),
       new EntryActionMenuItem({

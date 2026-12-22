@@ -1,5 +1,5 @@
 import { getMousePosition } from "@follow/components/hooks/useMouse.js"
-import { FeedViewType } from "@follow/constants"
+import { FeedViewType, isFreeRole } from "@follow/constants"
 import { IN_ELECTRON } from "@follow/shared/constants"
 import { isEntryStarred } from "@follow/store/collection/getter"
 import { collectionSyncService } from "@follow/store/collection/store"
@@ -8,13 +8,19 @@ import { getEntry } from "@follow/store/entry/getter"
 import { entrySyncServices } from "@follow/store/entry/store"
 import { getMarkReadTimeRange } from "@follow/store/entry/utils"
 import { unreadSyncService } from "@follow/store/unread/store"
+import { useUserStore } from "@follow/store/user/store"
 import { cn, resolveUrlWithBase } from "@follow/utils/utils"
 import { useMutation } from "@tanstack/react-query"
 import { useTranslation } from "react-i18next"
 import { toast } from "sonner"
 
+import {
+  disableShowAITranslationOnce,
+  getShowAITranslationOnce,
+  toggleShowAITranslationOnce,
+} from "~/atoms/ai-translation"
 import { showPopover } from "~/atoms/popover"
-import { getGeneralSettings } from "~/atoms/settings/general"
+import { getGeneralSettings, setGeneralSetting } from "~/atoms/settings/general"
 import {
   getShowSourceContent,
   toggleShowSourceContent,
@@ -26,6 +32,7 @@ import { navigateEntry } from "~/hooks/biz/useNavigateEntry"
 import { getRouteParams } from "~/hooks/biz/useRouteParams"
 import { copyToClipboard } from "~/lib/clipboard"
 import { exportPageAsPdf } from "~/lib/export"
+import { isLocalByokActive } from "~/lib/local-ai"
 import { getEffectiveRouteEntrySortOrder } from "~/modules/entry-column/hooks/entry-sort-order"
 import { getIsPreviewFeed } from "~/modules/entry-column/hooks/useIsPreviewFeed"
 import { markAllByRoute } from "~/modules/entry-column/hooks/useMarkAll"
@@ -377,6 +384,41 @@ export const useRegisterEntryCommands = () => {
           await toggleEntryTts(entryId, {
             toastTitle: t("entry_content.header.play_tts"),
           })
+        },
+      },
+      {
+        id: COMMAND_ID.entry.toggleAITranslation,
+        category,
+        label: {
+          title: t("entry_actions.toggle_ai_translation"),
+          description: t("entry_actions.toggle_ai_translation_description"),
+        },
+        icon: (props) => (
+          <i
+            className={
+              props?.isActive ? "i-mgc-translate-2-ai-cute-fi" : "i-mgc-translate-2-ai-cute-re"
+            }
+          />
+        ),
+        run: () => {
+          const { translation } = getGeneralSettings()
+          if (translation) {
+            setGeneralSetting("translation", false)
+            disableShowAITranslationOnce()
+            return
+          }
+
+          const willEnable = !getShowAITranslationOnce()
+          toggleShowAITranslationOnce()
+
+          if (willEnable && !isLocalByokActive()) {
+            const { role, freeTranslationAllowance = 0 } = useUserStore.getState()
+            if ((!role || isFreeRole(role)) && freeTranslationAllowance <= 0) {
+              toast.info(t("entry_actions.toggle_ai_translation_need_byok"), {
+                duration: 4000,
+              })
+            }
+          }
         },
       },
       {
