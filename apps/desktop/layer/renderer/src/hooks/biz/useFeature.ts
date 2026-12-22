@@ -29,10 +29,11 @@ const checkFeatureEnabled = (
     return !!debugFeatureValue[feature]
   }
 
-  const serverConfigKey = featureConfigMap[feature]
-  if (feature === "ai" && !serverConfigs) {
+  if (feature === "ai") {
     return true
   }
+
+  const serverConfigKey = featureConfigMap[feature]
   return !!(serverConfigKey && serverConfigs?.[serverConfigKey])
 }
 

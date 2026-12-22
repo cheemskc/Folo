@@ -15,6 +15,7 @@ import {
 import { ROUTE_FEED_IN_FOLDER } from "~/constants"
 import { getRouteParams } from "~/hooks/biz/useRouteParams"
 import { useRequireLogin } from "~/hooks/common/useRequireLogin"
+import { isLocalByokActive } from "~/lib/local-ai"
 import type { ShortcutData } from "~/modules/ai-chat/editor"
 import { LexicalAIEditorNodes, ShortcutNode } from "~/modules/ai-chat/editor"
 import { AIPanelRefsContext } from "~/modules/ai-chat/store/AIChatContext"
@@ -148,7 +149,7 @@ export const useSendAIShortcut = () => {
   const sendShortcutMessage = useCallback(
     (editorState: EditorState, shortcutId?: string) => {
       const isTimelineSummaryShortcut = shortcutId === DEFAULT_SUMMARIZE_TIMELINE_SHORTCUT_ID
-      if (!isTimelineSummaryShortcut && !ensureLogin()) {
+      if (!isLocalByokActive() && !isTimelineSummaryShortcut && !ensureLogin()) {
         return
       }
       const contextBlocks = buildContextBlocks()

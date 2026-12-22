@@ -73,7 +73,7 @@ class AppManagerStatic {
     // The links of the installed app, e.g. sign-in callbacks, would open this test build
     if (isTestRun) return
 
-    const protocols = [LEGACY_APP_PROTOCOL, APP_PROTOCOL]
+    const protocols = Array.from(new Set([LEGACY_APP_PROTOCOL, APP_PROTOCOL, "folo", "follow"]))
 
     for (const protocolName of protocols) {
       if (process.defaultApp) {

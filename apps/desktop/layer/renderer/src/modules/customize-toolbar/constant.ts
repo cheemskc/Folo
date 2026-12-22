@@ -17,6 +17,7 @@ const MAIN_ACTIONS = [
   COMMAND_ID.entry.read,
   COMMAND_ID.entry.star,
 
+  COMMAND_ID.entry.toggleAITranslation,
   COMMAND_ID.entry.readability,
 
   COMMAND_ID.entry.viewSourceContent,

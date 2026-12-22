@@ -9,7 +9,9 @@ let isRendererReady = false
 let pendingUrls: string[] = []
 let handleUrl: ((url: string) => void) | null = null
 
-const deepLinkPrefixes = [APP_PROTOCOL, LEGACY_APP_PROTOCOL].map((protocol) => `${protocol}://`)
+const deepLinkPrefixes = Array.from(
+  new Set([APP_PROTOCOL, LEGACY_APP_PROTOCOL, "folo", "follow"]),
+).map((protocol) => `${protocol}://`)
 
 export const isDeepLink = (value: string) =>
   deepLinkPrefixes.some((prefix) => value.toLowerCase().startsWith(prefix))

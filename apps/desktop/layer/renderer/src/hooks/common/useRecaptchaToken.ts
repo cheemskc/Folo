@@ -1,3 +1,4 @@
+import { env } from "@follow/shared/env.desktop"
 import { useCallback } from "react"
 import { useGoogleReCaptcha } from "react-google-recaptcha-v3"
 
@@ -5,6 +6,15 @@ type FoloE2EWindow = Window &
   typeof globalThis & {
     __FOLO_E2E_RECAPTCHA_TOKEN__?: string
   }
+
+const isLocalApiEndpoint = () => {
+  try {
+    const parsed = new URL(env.VITE_API_URL)
+    return parsed.hostname === "localhost" || parsed.hostname === "127.0.0.1"
+  } catch {
+    return false
+  }
+}
 
 export const useRecaptchaToken = () => {
   const { executeRecaptcha } = useGoogleReCaptcha()
@@ -16,11 +26,9 @@ export const useRecaptchaToken = () => {
         return e2eToken
       }
 
-      if (
-        navigator.webdriver ||
-        window.location.hostname === "localhost" ||
-        window.location.hostname === "127.0.0.1"
-      ) {
+      // Only send synthetic e2e-token during automated WebDriver runs or against a local mock API;
+      // sending "r3:e2e-token" to production api.folo.is from localhost:5173 dev server gets rejected.
+      if (navigator.webdriver || isLocalApiEndpoint()) {
         return "e2e-token"
       }
 

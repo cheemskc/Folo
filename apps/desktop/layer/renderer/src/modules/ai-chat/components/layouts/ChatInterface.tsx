@@ -24,7 +24,7 @@ import { ErrorBoundary } from "~/components/common/ErrorBoundary"
 import { ROUTE_FEED_IN_FOLDER } from "~/constants"
 import { getRouteParams } from "~/hooks/biz/useRouteParams"
 import { useRequireLogin } from "~/hooks/common/useRequireLogin"
-import { useIsLocalByokActive } from "~/lib/local-ai"
+import { isLocalByokActive, useIsLocalByokActive } from "~/lib/local-ai"
 import { useAutoScroll } from "~/modules/ai-chat/hooks/useAutoScroll"
 import { useLoadMessages } from "~/modules/ai-chat/hooks/useLoadMessages"
 import { useMainEntryId } from "~/modules/ai-chat/hooks/useMainEntryId"
@@ -130,7 +130,7 @@ const ChatInterfaceContent = ({ centerInputOnEmpty, visualOffsetY }: ChatInterfa
   }, [])
 
   const handleSendMessage = useEventCallback((message: string | EditorState) => {
-    if (!ensureLogin()) {
+    if (!isLocalByokActive() && !ensureLogin()) {
       return
     }
     resetScrollState()
@@ -214,7 +214,7 @@ const ChatInterfaceContent = ({ centerInputOnEmpty, visualOffsetY }: ChatInterfa
   })
 
   const handleRetryLastMessage = useEventCallback(() => {
-    if (!ensureLogin()) {
+    if (!isLocalByokActive() && !ensureLogin()) {
       return
     }
     if (!lastUserMessage) {

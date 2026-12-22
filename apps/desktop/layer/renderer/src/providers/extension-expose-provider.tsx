@@ -16,12 +16,11 @@ import { useDialog, useModalStack } from "~/components/ui/modal/stacked/hooks"
 import { useDiscoverRSSHubRouteModal } from "~/hooks/biz/useDiscoverRSSHubRoute"
 import { useFollow } from "~/hooks/biz/useFollow"
 import { navigateEntry } from "~/hooks/biz/useNavigateEntry"
-import { oneTimeToken } from "~/lib/auth"
 import { queryClient } from "~/lib/query-client"
+import { applyOneTimeTokenAndLogin } from "~/modules/auth/TokenModal"
 import { usePresentUserProfileModal } from "~/modules/profile/hooks"
 import type { SettingModalOptions } from "~/modules/settings/modal/useSettingModal"
 import { useSettingModal } from "~/modules/settings/modal/useSettingModal"
-import { handleSessionChanges } from "~/queries/auth"
 import { clearDataIfLoginOtherAccount } from "~/store/utils/clear"
 
 declare module "@follow/components/providers/stable-router-provider.js" {
@@ -89,8 +88,7 @@ export const ExtensionExposeProvider = () => {
         clearDataIfLoginOtherAccount(newUserId)
       },
       async applyOneTimeToken(token: string) {
-        await oneTimeToken.apply({ token })
-        handleSessionChanges()
+        await applyOneTimeTokenAndLogin(token)
       },
 
       readyToUpdate() {

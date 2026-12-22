@@ -382,6 +382,66 @@ export class AuthService extends IpcService {
   }
 
   @IpcMethod()
+  async applyOneTimeToken(payload: { token: string }) {
+    const response = await net.fetch(`${env.VITE_API_URL}/better-auth/one-time-token/apply`, {
+      method: "POST",
+      credentials: "omit",
+      headers: {
+        "content-type": "application/json",
+        ...this.getAuthRequestHeaders(),
+      },
+      body: JSON.stringify({ token: payload.token }),
+    })
+
+    const data = (await response
+      .json()
+      .catch(async () => ({ message: await response.text() }))) as Record<string, unknown>
+
+    const setCookieValues =
+      typeof response.headers.getSetCookie === "function" ? response.headers.getSetCookie() : []
+    const setCookie =
+      setCookieValues.length > 0
+        ? setCookieValues.join(", ")
+        : response.headers.get("set-cookie") || ""
+
+    const mainWindow = WindowManager.getMainWindow()
+    await this.persistAuthCookiesFromResponse(response)
+
+    const sessionCookieMatch = setCookie.match(/(?:__Secure-)?better-auth\.session_token=([^;]+)/)
+    const sessionTokenFromCookie = sessionCookieMatch?.[1] ?? null
+    const sessionTokenFromBody =
+      data.session && typeof data.session === "object" && "token" in data.session
+        ? (data.session as { token?: unknown }).token
+        : typeof data.token === "string"
+          ? data.token
+          : null
+    const sessionToken =
+      typeof sessionTokenFromCookie === "string"
+        ? sessionTokenFromCookie
+        : typeof sessionTokenFromBody === "string"
+          ? sessionTokenFromBody
+          : null
+
+    if (response.ok && sessionToken && !setCookie && mainWindow) {
+      await this.applySessionToken(sessionToken)
+    }
+
+    if (sessionToken) {
+      data.sessionToken = sessionToken
+    }
+
+    return {
+      data,
+      error: response.ok
+        ? null
+        : {
+            message: typeof data.message === "string" ? data.message : response.statusText,
+            status: response.status,
+          },
+    }
+  }
+
+  @IpcMethod()
   async setSessionToken(token: string): Promise<void> {
     await this.applySessionToken(token)
   }
