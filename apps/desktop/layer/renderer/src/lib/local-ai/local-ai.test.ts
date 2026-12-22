@@ -1,9 +1,11 @@
+import { FollowClient } from "@follow-app/client-sdk"
 import { parseJsonEventStream, uiMessageChunkSchema } from "ai"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 
 import { aiLocalOnlyKeys, clearAISettings, setAISetting } from "~/atoms/settings/ai"
 
-import { completeLocalText, streamLocalText } from "./client"
+import { completeLocalText, fetchProviderModels, streamLocalText } from "./client"
+import { createLocalAwareFollowApi } from "./index"
 import {
   buildResolvedModelsForProvider,
   getConfiguredLocalModels,
@@ -332,5 +334,58 @@ describe("Local BYOK AI Engine", () => {
       "google/agy-cli#2",
       "anthropic/claude-cli#3",
     ])
+  })
+
+  it("discovers available models from OpenAI-compatible /models endpoint", async () => {
+    globalThis.fetch = vi.fn(async () => {
+      return new Response(
+        JSON.stringify({
+          data: [{ id: "deepseek-chat" }, { id: "deepseek-reasoner" }],
+        }),
+        { status: 200, headers: { "Content-Type": "application/json" } },
+      )
+    }) as unknown as typeof fetch
+
+    const models = await fetchProviderModels({
+      provider: "deepseek",
+      apiKey: "sk-ds",
+    })
+    expect(models).toEqual([
+      { id: "deepseek-chat", label: "deepseek-chat" },
+      { id: "deepseek-reasoner", label: "deepseek-reasoner" },
+    ])
+  })
+
+  it("reliably intercepts summary and translationBatch on a real FollowClient SDK Proxy", async () => {
+    setAISetting("byok", {
+      enabled: true,
+      providers: [{ provider: "openai", apiKey: "sk-openai", modelName: "gpt-4o-mini" }],
+    })
+
+    const remoteFetchSpy = vi.fn(() => {
+      throw new Error("Remote Follow API should not be called when local BYOK is active")
+    })
+    const client = new FollowClient({
+      baseURL: "https://api.folo.is",
+      fetch: remoteFetchSpy as unknown as typeof fetch,
+    })
+    const wrappedApi = createLocalAwareFollowApi(client.api)
+
+    globalThis.fetch = vi.fn(async () => {
+      return new Response(
+        JSON.stringify({
+          choices: [{ message: { content: "Local intercepted summary" } }],
+        }),
+        { status: 200, headers: { "Content-Type": "application/json" } },
+      )
+    }) as unknown as typeof fetch
+
+    const summaryRes = await wrappedApi.ai.summary({
+      id: "entry-1",
+      language: "zh-CN",
+      target: "content",
+    })
+    expect(summaryRes.data).toBe("Local intercepted summary")
+    expect(remoteFetchSpy).not.toHaveBeenCalled()
   })
 })

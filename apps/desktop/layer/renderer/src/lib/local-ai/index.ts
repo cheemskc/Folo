@@ -25,51 +25,87 @@ const isLocalModelId = (modelId?: string | null): boolean => {
 }
 
 /**
- * Wraps `followClient.api.ai` so summary, translationBatch, summaryTitle, and model config
- * seamlessly execute locally using the user's configured BYOK provider whenever enabled.
+ * Wraps `followClient.api` in a Proxy so `ai.summary`, `ai.translationBatch`, `ai.summaryTitle`,
+ * and `ai.config` execute locally using the user's configured BYOK/CLI provider whenever enabled.
+ * Note: `@follow-app/client-sdk` implements `client.api` and `client.api.ai` as ES6 Proxies that
+ * generate route functions on every property access and ignore direct property assignments, so a
+ * wrapping Proxy is required to reliably intercept calls.
  */
-export function installLocalAIInterceptor(followClient: FollowClient): void {
-  const originalAI = followClient.api.ai
-  const originalConfig = originalAI.config.bind(originalAI)
-  const originalSummary = originalAI.summary.bind(originalAI)
-  const originalTranslationBatch = originalAI.translationBatch.bind(originalAI)
-  const originalSummaryTitle = originalAI.summaryTitle.bind(originalAI)
+export function createLocalAwareFollowApi(api: FollowClient["api"]): FollowClient["api"] {
+  const originalAI = api.ai
 
-  originalAI.config = async (...args) => {
-    try {
-      const remoteConfig = await originalConfig(...args)
-      return mergeLocalModelsIntoConfig(remoteConfig)
-    } catch (error) {
-      if (isLocalByokActive()) {
-        return mergeLocalModelsIntoConfig(null)
+  const wrappedAI = new Proxy(originalAI, {
+    get(target, prop, receiver) {
+      if (prop === "config") {
+        return async (...args: Parameters<FollowClient["api"]["ai"]["config"]>) => {
+          try {
+            const remoteConfig = await target.config(...args)
+            return mergeLocalModelsIntoConfig(remoteConfig)
+          } catch (error) {
+            if (isLocalByokActive()) {
+              return mergeLocalModelsIntoConfig(null)
+            }
+            throw error
+          }
+        }
       }
-      throw error
-    }
-  }
 
-  originalAI.summary = async (params, options) => {
-    if (isLocalByokActive()) {
-      const result = await generateLocalEntrySummary(params)
-      return { code: 0, data: result.data } as Awaited<ReturnType<typeof originalSummary>>
-    }
-    return originalSummary(params, options)
-  }
+      if (prop === "summary") {
+        return async (
+          params: Parameters<FollowClient["api"]["ai"]["summary"]>[0],
+          options?: Parameters<FollowClient["api"]["ai"]["summary"]>[1],
+        ) => {
+          if (isLocalByokActive()) {
+            const result = await generateLocalEntrySummary(params)
+            return {
+              code: 0,
+              data: result.data,
+            } as Awaited<ReturnType<FollowClient["api"]["ai"]["summary"]>>
+          }
+          return target.summary(params, options)
+        }
+      }
 
-  originalAI.translationBatch = async (params, options) => {
-    if (isLocalByokActive()) {
-      const response = await createLocalTranslationBatchResponse(params)
-      return response as unknown as Awaited<ReturnType<typeof originalTranslationBatch>>
-    }
-    return originalTranslationBatch(params, options)
-  }
+      if (prop === "translationBatch") {
+        return async (
+          params: Parameters<FollowClient["api"]["ai"]["translationBatch"]>[0],
+          options?: Parameters<FollowClient["api"]["ai"]["translationBatch"]>[1],
+        ) => {
+          if (isLocalByokActive()) {
+            const response = await createLocalTranslationBatchResponse(params)
+            return response as unknown as Awaited<
+              ReturnType<FollowClient["api"]["ai"]["translationBatch"]>
+            >
+          }
+          return target.translationBatch(params, options)
+        }
+      }
 
-  originalAI.summaryTitle = async (params, options) => {
-    if (isLocalByokActive()) {
-      const result = await generateLocalChatTitle(params)
-      return result as Awaited<ReturnType<typeof originalSummaryTitle>>
-    }
-    return originalSummaryTitle(params, options)
-  }
+      if (prop === "summaryTitle") {
+        return async (
+          params: Parameters<FollowClient["api"]["ai"]["summaryTitle"]>[0],
+          options?: Parameters<FollowClient["api"]["ai"]["summaryTitle"]>[1],
+        ) => {
+          if (isLocalByokActive()) {
+            const result = await generateLocalChatTitle(params)
+            return result as Awaited<ReturnType<FollowClient["api"]["ai"]["summaryTitle"]>>
+          }
+          return target.summaryTitle(params, options)
+        }
+      }
+
+      return Reflect.get(target, prop, receiver)
+    },
+  })
+
+  return new Proxy(api, {
+    get(target, prop, receiver) {
+      if (prop === "ai") {
+        return wrappedAI
+      }
+      return Reflect.get(target, prop, receiver)
+    },
+  })
 }
 
 /**

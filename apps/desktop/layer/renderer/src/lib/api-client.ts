@@ -14,7 +14,7 @@ import { setLoginModalShow } from "~/atoms/user"
 
 import { ipcServices } from "./client"
 import { getAuthSessionToken, getClientId, getSessionId } from "./client-session"
-import { installLocalAIInterceptor, isLocalByokActive } from "./local-ai"
+import { createLocalAwareFollowApi, isLocalByokActive } from "./local-ai"
 
 const isElectronRuntime = () => {
   return IN_ELECTRON || (typeof window !== "undefined" && !!window.electron)
@@ -79,9 +79,8 @@ export const followClient = new FollowClient({
   },
 })
 
-export const followApi = followClient.api
+export const followApi = createLocalAwareFollowApi(followClient.api)
 
-installLocalAIInterceptor(followClient)
 setCustomLocalAIActiveChecker(isLocalByokActive)
 
 followClient.addRequestInterceptor(async (ctx) => {

@@ -261,7 +261,13 @@ export const AISummaryCardBase: React.FC<AISummaryCardBaseProps> = ({
             requirement={getUpgradeRequirement(error)}
           />
         ) : (
-          <DefaultEmptyState message={t("ai.summary_not_available")} />
+          <DefaultEmptyState
+            message={
+              error instanceof Error && error.message
+                ? error.message
+                : t("ai.summary_not_available")
+            }
+          />
         )}
       </AutoResizeHeight>
 

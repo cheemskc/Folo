@@ -43,9 +43,15 @@ export async function aiFetch(url: string, init: RequestInit = {}): Promise<Resp
   let streamController: ReadableStreamDefaultController<Uint8Array> | null = null
   let streamClosed = false
   const bufferedEvents: AIStreamEvent[] = []
+  let unsubscribeIpc: (() => void) | null = null
 
   const cleanup = () => {
-    ipcRenderer.removeListener(AI_STREAM_IPC_CHANNEL, handleEvent)
+    if (unsubscribeIpc) {
+      unsubscribeIpc()
+      unsubscribeIpc = null
+    } else {
+      ipcRenderer.removeListener(AI_STREAM_IPC_CHANNEL, handleEvent)
+    }
     init.signal?.removeEventListener("abort", handleAbort)
   }
 
@@ -83,7 +89,10 @@ export async function aiFetch(url: string, init: RequestInit = {}): Promise<Resp
     streamController?.error(new DOMException("The operation was aborted.", "AbortError"))
   }
 
-  ipcRenderer.on(AI_STREAM_IPC_CHANNEL, handleEvent)
+  const maybeUnsub = ipcRenderer.on(AI_STREAM_IPC_CHANNEL, handleEvent) as unknown
+  if (typeof maybeUnsub === "function") {
+    unsubscribeIpc = maybeUnsub as () => void
+  }
   init.signal?.addEventListener("abort", handleAbort, { once: true })
 
   try {

@@ -20,6 +20,8 @@ interface SetLoginItemSettingsInput {
 export class SettingService extends IpcService {
   static override readonly groupName = "setting"
 
+  private cachedSystemFonts: string[] | null = null
+
   @IpcMethod()
   getLoginItemSettings(): Electron.LoginItemSettings {
     return app.getLoginItemSettings()
@@ -37,8 +39,11 @@ export class SettingService extends IpcService {
 
   @IpcMethod()
   async getSystemFonts(): Promise<string[]> {
-    const fonts = await require("font-list").getFonts()
-    return fonts.map((font: string) => font.replaceAll('"', ""))
+    if (this.cachedSystemFonts) return this.cachedSystemFonts
+    const fonts: string[] = await require("font-list").getFonts()
+    const normalized = fonts.map((font) => font.replaceAll('"', ""))
+    this.cachedSystemFonts = normalized
+    return normalized
   }
 
   @IpcMethod()

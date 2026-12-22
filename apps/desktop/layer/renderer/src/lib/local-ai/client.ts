@@ -5,7 +5,17 @@ import { ipcServices } from "~/lib/client"
 
 import { aiFetch } from "./fetch"
 import type { LocalAICliProtocol, ResolvedLocalModel } from "./providers"
-import { buildResolvedModelsForProvider, isCliByokProvider } from "./providers"
+import {
+  buildResolvedModelsForProvider,
+  getByokProviderPreset,
+  isCliByokProvider,
+} from "./providers"
+
+export interface DiscoveredLocalModel {
+  id: string
+  label: string
+  isDefault?: boolean
+}
 
 const AI_CLI_STREAM_IPC_CHANNEL = "ai:cli-stream-event"
 
@@ -89,7 +99,8 @@ async function* streamLocalCliText(
     wake()
   }
 
-  ipcRenderer.on(AI_CLI_STREAM_IPC_CHANNEL, handleEvent)
+  const maybeUnsub = ipcRenderer.on(AI_CLI_STREAM_IPC_CHANNEL, handleEvent) as unknown
+  const unsubscribeIpc = typeof maybeUnsub === "function" ? (maybeUnsub as () => void) : null
   signal?.addEventListener("abort", handleAbort, { once: true })
 
   try {
@@ -121,7 +132,11 @@ async function* streamLocalCliText(
       })
     }
   } finally {
-    ipcRenderer.removeListener(AI_CLI_STREAM_IPC_CHANNEL, handleEvent)
+    if (unsubscribeIpc) {
+      unsubscribeIpc()
+    } else {
+      ipcRenderer.removeListener(AI_CLI_STREAM_IPC_CHANNEL, handleEvent)
+    }
     signal?.removeEventListener("abort", handleAbort)
     if (!done) {
       void aiService.abortCliStream?.({ requestId })
@@ -444,6 +459,111 @@ export async function completeLocalText(options: LocalCompletionOptions): Promis
     }
   }
   return output.trim()
+}
+
+export async function fetchProviderModels(
+  providerConfig: UserByokProviderConfig,
+): Promise<DiscoveredLocalModel[]> {
+  if (isCliByokProvider(providerConfig.provider)) {
+    const listModels = ipcServices?.ai?.listLocalCliModels
+    if (!listModels) return []
+    const models = await listModels({
+      cli: providerConfig.provider,
+      commandPath: providerConfig.baseURL?.trim() || null,
+    })
+    return Array.isArray(models) ? models : []
+  }
+
+  const preset = getByokProviderPreset(providerConfig.provider)
+  const baseURL = (providerConfig.baseURL?.trim() || preset.defaultBaseURL).replace(/\/+$/, "")
+  const apiKey = providerConfig.apiKey?.trim() || ""
+  const extraHeaders = providerConfig.headers ?? {}
+
+  if (preset.protocol === "google" && !/\/v1(?:\/chat\/completions)?$/i.test(baseURL)) {
+    const url = /\/v1(?:beta)?$/i.test(baseURL) ? `${baseURL}/models` : `${baseURL}/v1beta/models`
+    const response = await aiFetch(url, {
+      method: "GET",
+      headers: {
+        ...(apiKey ? { "x-goog-api-key": apiKey } : {}),
+        ...extraHeaders,
+      },
+      signal: AbortSignal.timeout(15_000),
+    })
+    if (!response.ok) {
+      throw new Error(`${response.status}: ${await readErrorText(response)}`)
+    }
+    const json = (await response.json()) as {
+      models?: Array<{ name?: string; displayName?: string; supportedGenerationMethods?: string[] }>
+    }
+    return (json.models ?? [])
+      .filter(
+        (m) =>
+          typeof m.name === "string" &&
+          (!m.supportedGenerationMethods ||
+            m.supportedGenerationMethods.includes("generateContent")),
+      )
+      .map((m) => {
+        const id = m.name!.replace(/^models\//, "")
+        return {
+          id,
+          label: m.displayName?.trim() || id,
+        }
+      })
+  }
+
+  if (preset.protocol === "anthropic") {
+    const url = /\/v1$/i.test(baseURL) ? `${baseURL}/models` : `${baseURL}/v1/models`
+    const response = await aiFetch(url, {
+      method: "GET",
+      headers: {
+        ...(apiKey ? { "x-api-key": apiKey } : {}),
+        "anthropic-version": "2023-06-01",
+        ...extraHeaders,
+      },
+      signal: AbortSignal.timeout(15_000),
+    })
+    if (!response.ok) {
+      throw new Error(`${response.status}: ${await readErrorText(response)}`)
+    }
+    const json = (await response.json()) as {
+      data?: Array<{ id?: string; display_name?: string }>
+    }
+    return (json.data ?? [])
+      .filter((m) => typeof m.id === "string" && m.id.trim())
+      .map((m) => ({
+        id: m.id!.trim(),
+        label: m.display_name?.trim() || m.id!.trim(),
+      }))
+  }
+
+  // OpenAI & OpenAI-compatible (/models)
+  const trimmedBase = baseURL.replace(/\/chat\/completions$/i, "")
+  const url = `${trimmedBase}/models`
+  const response = await aiFetch(url, {
+    method: "GET",
+    headers: {
+      ...(apiKey ? { Authorization: `Bearer ${apiKey}` } : {}),
+      ...extraHeaders,
+    },
+    signal: AbortSignal.timeout(15_000),
+  })
+  if (!response.ok) {
+    throw new Error(`${response.status}: ${await readErrorText(response)}`)
+  }
+  const json = (await response.json()) as {
+    data?: Array<{ id?: string; name?: string }>
+    models?: Array<{ id?: string; name?: string }>
+  }
+  const list = json.data ?? json.models ?? []
+  const seen = new Set<string>()
+  const result: DiscoveredLocalModel[] = []
+  for (const item of list) {
+    const id = (item.id || item.name || "").trim()
+    if (!id || seen.has(id)) continue
+    seen.add(id)
+    result.push({ id, label: item.name?.trim() || id })
+  }
+  return result
 }
 
 export async function testProviderConnection(

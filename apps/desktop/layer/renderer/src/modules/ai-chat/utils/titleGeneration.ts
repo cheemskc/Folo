@@ -1,4 +1,4 @@
-import { followClient } from "~/lib/api-client"
+import { followApi } from "~/lib/api-client"
 
 import { AIPersistService } from "../services"
 import type { SendingUIMessage } from "../store/types"
@@ -28,7 +28,7 @@ export const generateChatTitle = async (chatId: string, messages: SendingUIMessa
   })
 
   // A failed request throws, so the caller can say the title could not be generated
-  const response = await followClient.api.ai.summaryTitle({
+  const response = await followApi.ai.summaryTitle({
     chatId,
     messages: relevantMessages,
   })

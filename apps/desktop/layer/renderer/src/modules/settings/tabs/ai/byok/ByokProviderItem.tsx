@@ -34,7 +34,7 @@ export const ByokProviderItem = ({ provider, onEdit, onDelete }: ByokProviderIte
             <h4 className="text-sm font-medium text-text">{providerLabel}</h4>
             {isCli && (
               <span className="inline-flex items-center gap-1 rounded bg-fill-secondary px-1.5 py-0.5 text-[11px] text-text-secondary">
-                <i className="i-mgc-terminal-box-cute-re size-3" />
+                <i className="i-mgc-ai-cute-re size-3" />
                 {t("byok.providers.local_cli")}
               </span>
             )}
@@ -55,7 +55,7 @@ export const ByokProviderItem = ({ provider, onEdit, onDelete }: ByokProviderIte
           </div>
 
           <div className="flex flex-wrap items-center gap-1.5">
-            {models.map((m) => (
+            {models.slice(0, 6).map((m) => (
               <span
                 key={m}
                 className="inline-flex items-center rounded-md border border-border/70 bg-fill-tertiary px-2 py-0.5 font-mono text-[11px] text-text-secondary"
@@ -63,6 +63,11 @@ export const ByokProviderItem = ({ provider, onEdit, onDelete }: ByokProviderIte
                 {m}
               </span>
             ))}
+            {models.length > 6 && (
+              <span className="inline-flex items-center rounded-md border border-border/70 bg-fill-tertiary px-2 py-0.5 text-[11px] text-text-tertiary">
+                +{models.length - 6}
+              </span>
+            )}
           </div>
 
           <p className="truncate text-[11px] text-text-tertiary">{displayBaseURL}</p>

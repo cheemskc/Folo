@@ -1,10 +1,20 @@
-import { accessSync, constants as fsConstants } from "node:fs"
+import { execFile } from "node:child_process"
+import { accessSync, constants as fsConstants, readdirSync, readFileSync } from "node:fs"
 import os from "node:os"
 import process from "node:process"
+import { promisify } from "node:util"
 
 import path from "pathe"
 
+const execFileAsync = promisify(execFile)
+
 export type LocalAICliKind = "codex-cli" | "agy-cli" | "claude-cli"
+
+export interface LocalCliModelInfo {
+  id: string
+  label: string
+  isDefault?: boolean
+}
 
 export interface LocalCliDetectionItem {
   cli: LocalAICliKind
@@ -151,6 +161,244 @@ export const detectAllLocalClis = (): Record<LocalAICliKind, LocalCliDetectionIt
   })
 
   return Object.fromEntries(entries) as Record<LocalAICliKind, LocalCliDetectionItem>
+}
+
+export const parseAgyModelsOutput = (stdout: string): LocalCliModelInfo[] => {
+  const seen = new Set<string>()
+  const models: LocalCliModelInfo[] = []
+  for (const rawLine of stdout.split(/\r?\n/)) {
+    const line = rawLine.trim()
+    if (!line || line.startsWith("Fetching ") || line.startsWith("Usage:")) continue
+    const tabParts = line.split("\t").map((part) => part.trim())
+    const id = tabParts[0] || ""
+    if (!id || /\s/.test(id) || seen.has(id)) continue
+    seen.add(id)
+    const label = tabParts[1] || id
+    models.push({ id, label })
+  }
+  return models
+}
+
+export const parseCodexConfigDefaultModel = (tomlContent: string): string | null => {
+  for (const rawLine of tomlContent.split(/\r?\n/)) {
+    const line = rawLine.trim()
+    if (!line || line.startsWith("#")) continue
+    if (line.startsWith("[")) break
+    const match = /^model\s*=\s*["']([^"']+)["']/.exec(line)
+    if (match?.[1]) {
+      return match[1].trim()
+    }
+  }
+  return null
+}
+
+export const parseCodexModelsCache = (
+  jsonContent: string,
+  defaultModel?: string | null,
+): LocalCliModelInfo[] => {
+  try {
+    const parsed = JSON.parse(jsonContent) as {
+      models?: Array<{
+        slug?: string
+        display_name?: string
+        visibility?: string
+        priority?: number
+      }>
+    }
+    const items = (parsed.models ?? [])
+      .filter((m) => typeof m.slug === "string" && m.slug.trim() && m.visibility !== "hide")
+      .sort((a, b) => (a.priority ?? 999) - (b.priority ?? 999))
+
+    const seen = new Set<string>()
+    const result: LocalCliModelInfo[] = []
+
+    if (defaultModel) {
+      const matched = items.find((m) => m.slug === defaultModel)
+      seen.add(defaultModel)
+      result.push({
+        id: defaultModel,
+        label: matched?.display_name || defaultModel,
+        isDefault: true,
+      })
+    }
+
+    for (const item of items) {
+      const slug = item.slug!.trim()
+      if (seen.has(slug)) continue
+      seen.add(slug)
+      result.push({
+        id: slug,
+        label: item.display_name?.trim() || slug,
+      })
+    }
+
+    return result
+  } catch {
+    return defaultModel ? [{ id: defaultModel, label: defaultModel, isDefault: true }] : []
+  }
+}
+
+export const parseClaudeModelCatalogDocument = (
+  catalogDocJson: string,
+  overrideDefaultModel?: string | null,
+): LocalCliModelInfo[] => {
+  try {
+    const doc = JSON.parse(catalogDocJson) as {
+      surfaces?: {
+        cc?: {
+          model_selector_state?: Array<{ id?: string; model?: string }>
+          model_selector_config?: Array<{
+            id?: string
+            models?: Array<{ id?: string; name?: string; short_name?: string }>
+          }>
+        }
+      }
+    }
+
+    const cc = doc.surfaces?.cc
+    const stateDefault =
+      cc?.model_selector_state?.find((s) => s.id === "cc")?.model ??
+      cc?.model_selector_state?.[0]?.model
+    const defaultId = overrideDefaultModel?.trim() || stateDefault?.trim() || null
+
+    const configEntry =
+      cc?.model_selector_config?.find((c) => c.id === "cc") ?? cc?.model_selector_config?.[0]
+    const catalogModels = (configEntry?.models ?? []).filter(
+      (m) => typeof m.id === "string" && m.id.trim(),
+    )
+
+    const seen = new Set<string>()
+    const result: LocalCliModelInfo[] = []
+
+    if (defaultId) {
+      const matched = catalogModels.find((m) => m.id === defaultId)
+      seen.add(defaultId)
+      result.push({
+        id: defaultId,
+        label: matched?.name?.trim() || defaultId,
+        isDefault: true,
+      })
+    }
+
+    for (const item of catalogModels) {
+      const id = item.id!.trim()
+      if (seen.has(id)) continue
+      seen.add(id)
+      result.push({
+        id,
+        label: item.name?.trim() || id,
+      })
+    }
+
+    return result
+  } catch {
+    return []
+  }
+}
+
+const listCodexModelsFromDisk = (): LocalCliModelInfo[] => {
+  const codexDir = path.join(os.homedir(), ".codex")
+  let defaultModel: string | null = null
+
+  try {
+    const configToml = readFileSync(path.join(codexDir, "config.toml"), "utf8")
+    defaultModel = parseCodexConfigDefaultModel(configToml)
+  } catch {
+    // Ignore missing config.toml
+  }
+
+  try {
+    const cacheJson = readFileSync(path.join(codexDir, "models_cache.json"), "utf8")
+    const parsed = parseCodexModelsCache(cacheJson, defaultModel)
+    if (parsed.length > 0) return parsed
+  } catch {
+    // Ignore missing models_cache.json
+  }
+
+  return defaultModel ? [{ id: defaultModel, label: defaultModel, isDefault: true }] : []
+}
+
+const listClaudeModelsFromDisk = (): LocalCliModelInfo[] => {
+  const claudeDir = path.join(os.homedir(), ".claude")
+  let overrideDefault: string | null = null
+
+  for (const filename of ["settings.local.json", "settings.json"]) {
+    try {
+      const raw = readFileSync(path.join(claudeDir, filename), "utf8")
+      const parsed = JSON.parse(raw) as { model?: string }
+      if (typeof parsed.model === "string" && parsed.model.trim()) {
+        overrideDefault = parsed.model.trim()
+        break
+      }
+    } catch {
+      // Ignore missing settings file
+    }
+  }
+
+  try {
+    const catalogDir = path.join(claudeDir, "cache/model-catalog")
+    const files = readdirSync(catalogDir).filter(
+      (name) =>
+        name.startsWith("published-") && name !== "published-floor.json" && name.endsWith(".json"),
+    )
+    for (const file of files) {
+      try {
+        const outer = JSON.parse(readFileSync(path.join(catalogDir, file), "utf8")) as {
+          documentBytes?: string
+        }
+        if (typeof outer.documentBytes === "string" && outer.documentBytes.length > 0) {
+          const decoded = Buffer.from(outer.documentBytes, "base64").toString("utf8")
+          const models = parseClaudeModelCatalogDocument(decoded, overrideDefault)
+          if (models.length > 0) return models
+        }
+      } catch {
+        // Try next catalog file
+      }
+    }
+  } catch {
+    // Ignore missing catalog cache
+  }
+
+  const fallbacks: LocalCliModelInfo[] = [
+    { id: "sonnet", label: "Claude Sonnet (alias)" },
+    { id: "opus", label: "Claude Opus (alias)" },
+    { id: "haiku", label: "Claude Haiku (alias)" },
+  ]
+  if (overrideDefault && !fallbacks.some((item) => item.id === overrideDefault)) {
+    return [{ id: overrideDefault, label: overrideDefault, isDefault: true }, ...fallbacks]
+  }
+  return fallbacks
+}
+
+export const listLocalCliModels = async (
+  cli: LocalAICliKind,
+  customCommandOrPath?: string | null,
+): Promise<LocalCliModelInfo[]> => {
+  if (cli === "codex-cli") {
+    return listCodexModelsFromDisk()
+  }
+
+  if (cli === "claude-cli") {
+    return listClaudeModelsFromDisk()
+  }
+
+  // agy-cli: query live available models via `agy models`
+  const executablePath = resolveCliExecutable(cli, customCommandOrPath)
+  if (!executablePath) {
+    return []
+  }
+
+  try {
+    const { stdout } = await execFileAsync(executablePath, ["models"], {
+      cwd: os.tmpdir(),
+      env: buildAugmentedCliEnv(cli),
+      timeout: 15_000,
+      maxBuffer: 2 * 1024 * 1024,
+    })
+    return parseAgyModelsOutput(stdout)
+  } catch {
+    return []
+  }
 }
 
 export const normalizeCliModel = (model?: string | null): string | undefined => {

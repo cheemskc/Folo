@@ -1,7 +1,7 @@
 import type { ByokProviderName, UserByokProviderConfig } from "@follow/shared/settings/interface"
 import type { ConfigResponse } from "@follow-app/client-sdk"
 
-import { getAISettings, useAISettingValue } from "~/atoms/settings/ai"
+import { getAISettings, useAISettingSelector } from "~/atoms/settings/ai"
 
 export type LocalAICliProtocol = "codex-cli" | "agy-cli" | "claude-cli"
 export type LocalAIProtocol = "openai" | "google" | "anthropic" | LocalAICliProtocol
@@ -255,10 +255,11 @@ export const isLocalByokActive = (): boolean => {
 }
 
 export const useIsLocalByokActive = (): boolean => {
-  const aiSettings = useAISettingValue()
-  const byok = aiSettings.byok
-  if (!byok?.enabled || !Array.isArray(byok.providers)) return false
-  return byok.providers.some((provider) => isByokProviderUsable(provider))
+  return useAISettingSelector((aiSettings) => {
+    const byok = aiSettings.byok
+    if (!byok?.enabled || !Array.isArray(byok.providers)) return false
+    return byok.providers.some((provider) => isByokProviderUsable(provider))
+  })
 }
 
 export const resolveLocalModel = (selectedModel?: string | null): ResolvedLocalModel | null => {

@@ -4,6 +4,10 @@ import {
   buildCliSpawnSpec,
   createCliOutputParser,
   normalizeCliModel,
+  parseAgyModelsOutput,
+  parseClaudeModelCatalogDocument,
+  parseCodexConfigDefaultModel,
+  parseCodexModelsCache,
   sanitizeCliStderr,
 } from "./ai-cli"
 
@@ -133,5 +137,62 @@ describe("Local AI CLI helpers", () => {
       "ERROR: <html><head><style>body{color:red}</style></head><body><h1>503</h1><p>Proxy down</p></body></html>",
     )
     expect(cleaned).toBe("ERROR: 503 Proxy down")
+  })
+
+  it("parses available models from agy, codex, and claude local sources", () => {
+    const agyModels = parseAgyModelsOutput(
+      [
+        "Fetching available models...",
+        "gemini-4-neon-high\tGemini Neon (High)",
+        "claude-sonnet-5-5-high\tClaude Sonnet 5.5 (High)",
+      ].join("\n"),
+    )
+    expect(agyModels).toEqual([
+      { id: "gemini-4-neon-high", label: "Gemini Neon (High)" },
+      { id: "claude-sonnet-5-5-high", label: "Claude Sonnet 5.5 (High)" },
+    ])
+
+    const codexDefault = parseCodexConfigDefaultModel(
+      '# comment\nmodel = "gpt-6-luna"\n[plugins."pdf"]\nmodel = "ignored"\n',
+    )
+    expect(codexDefault).toBe("gpt-6-luna")
+
+    const codexModels = parseCodexModelsCache(
+      JSON.stringify({
+        models: [
+          { slug: "hidden-m", display_name: "Hidden", visibility: "hide", priority: 1 },
+          { slug: "gpt-5.6-luna", display_name: "GPT-5.6-Luna", visibility: "list", priority: 4 },
+          { slug: "gpt-6-luna", display_name: "GPT-6-Luna", visibility: "list", priority: 2 },
+        ],
+      }),
+      codexDefault,
+    )
+    expect(codexModels).toEqual([
+      { id: "gpt-6-luna", label: "GPT-6-Luna", isDefault: true },
+      { id: "gpt-5.6-luna", label: "GPT-5.6-Luna" },
+    ])
+
+    const claudeModels = parseClaudeModelCatalogDocument(
+      JSON.stringify({
+        surfaces: {
+          cc: {
+            model_selector_state: [{ id: "cc", model: "claude-opus-5-6" }],
+            model_selector_config: [
+              {
+                id: "cc",
+                models: [
+                  { id: "claude-sonnet-5-6", name: "Sonnet 5.6" },
+                  { id: "claude-opus-5-6", name: "Opus 5.6" },
+                ],
+              },
+            ],
+          },
+        },
+      }),
+    )
+    expect(claudeModels).toEqual([
+      { id: "claude-opus-5-6", label: "Opus 5.6", isDefault: true },
+      { id: "claude-sonnet-5-6", label: "Sonnet 5.6" },
+    ])
   })
 })

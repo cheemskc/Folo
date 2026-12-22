@@ -394,11 +394,7 @@ export const useRegisterEntryCommands = () => {
           description: t("entry_actions.toggle_ai_translation_description"),
         },
         icon: (props) => (
-          <i
-            className={
-              props?.isActive ? "i-mgc-translate-2-ai-cute-fi" : "i-mgc-translate-2-ai-cute-re"
-            }
-          />
+          <i className={cn("i-mgc-translate-2-ai-cute-re", props?.isActive && "text-accent")} />
         ),
         run: () => {
           const { translation } = getGeneralSettings()

@@ -25,6 +25,8 @@ const useFontDataElectron = () => {
   const { data } = useQuery({
     queryFn: () => ipcServices?.setting.getSystemFonts(),
     queryKey: ["systemFonts"],
+    staleTime: Number.POSITIVE_INFINITY,
+    gcTime: Number.POSITIVE_INFINITY,
   })
 
   return (

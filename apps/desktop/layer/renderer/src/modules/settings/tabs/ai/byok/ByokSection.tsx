@@ -7,7 +7,7 @@ import { useEffect, useId, useState } from "react"
 import { useTranslation } from "react-i18next"
 import { toast } from "sonner"
 
-import { getAISettings, setAISetting, useAISettingValue } from "~/atoms/settings/ai"
+import { getAISettings, setAISetting, useAISettingKey } from "~/atoms/settings/ai"
 import { useDialog, useModalStack } from "~/components/ui/modal/stacked/hooks"
 import { ipcServices } from "~/lib/client"
 import type { LocalAICliProtocol } from "~/lib/local-ai"
@@ -26,8 +26,8 @@ interface DetectedCliItem {
 
 export const ByokSection = () => {
   const { t } = useTranslation("ai")
-  const aiSettings = useAISettingValue()
-  const byok = aiSettings.byok ?? { enabled: false, providers: [] }
+  const byokSetting = useAISettingKey("byok")
+  const byok = byokSetting ?? { enabled: false, providers: [] }
   const { present } = useModalStack()
   const { ask } = useDialog()
   const queryClient = useQueryClient()
@@ -58,27 +58,42 @@ export const ByokSection = () => {
   const handleQuickAddCli = (item: DetectedCliItem) => {
     const currentByok = getAISettings().byok ?? { enabled: false, providers: [] }
     if (currentByok.providers.some((p) => p.provider === item.cli)) return
-    setAISetting("byok", {
-      ...currentByok,
-      enabled: true,
-      providers: [
-        ...currentByok.providers,
-        {
-          provider: item.cli,
-          name: null,
-          baseURL: item.executablePath,
-          apiKey: null,
-          modelName: null,
-          headers: {},
-        },
-      ],
+    const configuredProviders = currentByok.providers.map((p) => p.provider)
+
+    present({
+      title: t("byok.providers.add_title"),
+      content: ({ dismiss }: { dismiss: () => void }) => (
+        <ByokProviderModalContent
+          provider={null}
+          initialProviderName={item.cli}
+          configuredProviders={configuredProviders}
+          onSave={(provider) => {
+            const updatedByok = getAISettings().byok ?? { enabled: false, providers: [] }
+            setAISetting("byok", {
+              ...updatedByok,
+              enabled: true,
+              providers: [
+                ...updatedByok.providers,
+                {
+                  ...provider,
+                  baseURL: provider.baseURL || item.executablePath,
+                },
+              ],
+            })
+            refreshAIConfig()
+            toast.success(t("byok.providers.added"))
+            dismiss()
+          }}
+          onCancel={dismiss}
+        />
+      ),
     })
-    refreshAIConfig()
-    toast.success(t("byok.providers.added"))
   }
 
   const refreshAIConfig = () => {
     void queryClient.invalidateQueries({ queryKey: ["aiConfiguration"] })
+    void queryClient.invalidateQueries({ queryKey: ["summary"] })
+    void queryClient.invalidateQueries({ queryKey: ["translation"] })
   }
 
   const handleToggleEnabled = (enabled: boolean) => {
@@ -215,7 +230,7 @@ export const ByokSection = () => {
                     size="sm"
                     onClick={() => handleQuickAddCli(item)}
                   >
-                    <i className="i-mgc-terminal-box-cute-re mr-1.5 size-3.5" />
+                    <i className="i-mgc-ai-cute-re mr-1.5 size-3.5" />
                     {preset.label}
                   </Button>
                 )

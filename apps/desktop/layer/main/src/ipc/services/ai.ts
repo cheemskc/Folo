@@ -5,18 +5,19 @@ import os from "node:os"
 import { BrowserWindow, net } from "electron"
 import { getIpcContext, IpcMethod, IpcService } from "electron-ipc-decorator"
 
-import type { LocalAICliKind, LocalCliDetectionItem } from "./ai-cli"
+import type { LocalAICliKind, LocalCliDetectionItem, LocalCliModelInfo } from "./ai-cli"
 import {
   buildAugmentedCliEnv,
   buildCliSpawnSpec,
   CLI_DEFAULT_COMMANDS,
   createCliOutputParser,
   detectAllLocalClis,
+  listLocalCliModels,
   resolveCliExecutable,
   sanitizeCliStderr,
 } from "./ai-cli"
 
-export type { LocalAICliKind, LocalCliDetectionItem } from "./ai-cli"
+export type { LocalAICliKind, LocalCliDetectionItem, LocalCliModelInfo } from "./ai-cli"
 
 export interface AIHttpRequestInput {
   url: string
@@ -117,6 +118,14 @@ export class AIService extends IpcService {
   @IpcMethod()
   async detectLocalClis(): Promise<Record<LocalAICliKind, LocalCliDetectionItem>> {
     return detectAllLocalClis()
+  }
+
+  @IpcMethod()
+  async listLocalCliModels(input: {
+    cli: LocalAICliKind
+    commandPath?: string | null
+  }): Promise<LocalCliModelInfo[]> {
+    return listLocalCliModels(input.cli, input.commandPath)
   }
 
   @IpcMethod()
