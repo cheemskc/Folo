@@ -287,4 +287,50 @@ describe("Local BYOK AI Engine", () => {
     expect(types).toContain("data-generated-title")
     expect(types).toContain("finish")
   })
+
+  it("treats local codex, agy, and claude CLI providers as usable without an API key", () => {
+    const codexModels = buildResolvedModelsForProvider({
+      provider: "codex-cli",
+      apiKey: null,
+      modelName: null,
+    })
+    expect(codexModels).toHaveLength(1)
+    expect(codexModels[0]?.id).toBe("openai/codex-cli")
+    expect(codexModels[0]?.protocol).toBe("codex-cli")
+
+    const agyModels = buildResolvedModelsForProvider({
+      provider: "agy-cli",
+      baseURL: "/Users/test/.local/bin/agy",
+      apiKey: null,
+      modelName: null,
+    })
+    expect(agyModels).toHaveLength(1)
+    expect(agyModels[0]?.id).toBe("google/agy-cli")
+    expect(agyModels[0]?.baseURL).toBe("/Users/test/.local/bin/agy")
+
+    const claudeModels = buildResolvedModelsForProvider({
+      provider: "claude-cli",
+      apiKey: null,
+      modelName: "sonnet, haiku",
+    })
+    expect(claudeModels.map((m) => m.id)).toEqual([
+      "anthropic/claude-cli:sonnet",
+      "anthropic/claude-cli:haiku",
+    ])
+
+    setAISetting("byok", {
+      enabled: true,
+      providers: [
+        { provider: "codex-cli", apiKey: null },
+        { provider: "agy-cli", apiKey: null },
+        { provider: "claude-cli", apiKey: null },
+      ],
+    })
+    expect(isLocalByokActive()).toBe(true)
+    expect(getConfiguredLocalModels().map((m) => m.id)).toEqual([
+      "openai/codex-cli",
+      "google/agy-cli#2",
+      "anthropic/claude-cli#3",
+    ])
+  })
 })

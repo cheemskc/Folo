@@ -14,7 +14,8 @@
   "scripts": {
     "analyze:web": "cross-env analyzer=1 WEB_BUILD=1 vite build",
     "apply:release-config": "tsx scripts/apply-release-config.ts",
-    "build:electron": "node ../../scripts/ensure-electron.mjs && pnpm run build:electron-vite && electron-forge make",
+    "build:electron": "node ../../scripts/ensure-electron.mjs && pnpm run build:electron-vite && cross-env NODE_OPTIONS=\"-r ../../scripts/patch-extract-zip.cjs\" electron-forge make",
+    "package:mac": "node ../../scripts/ensure-electron.mjs && pnpm run build:electron-vite && cross-env NODE_OPTIONS=\"-r ../../scripts/patch-extract-zip.cjs\" electron-forge package --platform=darwin --arch=arm64",
     "build:electron-forge": "electron-forge make",
     "build:electron-forge:macos": "electron-forge make --arch=x64 --platform=darwin && electron-forge make --arch=arm64 --platform=darwin && tsx scripts/merge-yml.ts",
     "build:electron-forge:mas": "electron-forge make --arch=universal --platform=mas",

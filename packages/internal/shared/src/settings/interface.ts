@@ -233,6 +233,9 @@ export interface AISettings {
 }
 
 export type ByokProviderName =
+  | "codex-cli"
+  | "agy-cli"
+  | "claude-cli"
   | "openai"
   | "deepseek"
   | "google"

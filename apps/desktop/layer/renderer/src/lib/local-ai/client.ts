@@ -1,8 +1,133 @@
 import type { UserByokProviderConfig } from "@follow/shared/settings/interface"
+import { nanoid } from "nanoid"
+
+import { ipcServices } from "~/lib/client"
 
 import { aiFetch } from "./fetch"
-import type { ResolvedLocalModel } from "./providers"
-import { buildResolvedModelsForProvider } from "./providers"
+import type { LocalAICliProtocol, ResolvedLocalModel } from "./providers"
+import { buildResolvedModelsForProvider, isCliByokProvider } from "./providers"
+
+const AI_CLI_STREAM_IPC_CHANNEL = "ai:cli-stream-event"
+
+interface AICliStreamEvent {
+  requestId: string
+  type: "delta" | "end" | "error"
+  deltaType?: "text" | "reasoning"
+  delta?: string
+  message?: string
+}
+
+const formatMessagesForCli = (messages: LocalChatMessage[]): string => {
+  if (messages.length === 0) return ""
+  if (messages.length === 1 && messages[0]?.role === "user") {
+    return messages[0].content
+  }
+  const history = messages.slice(0, -1)
+  const latest = messages.at(-1)!
+  const historyText = history
+    .map((msg) => `${msg.role === "assistant" ? "Assistant" : "User"}:\n${msg.content}`)
+    .join("\n\n")
+  return `Conversation history:\n${historyText}\n\nLatest ${latest.role === "assistant" ? "assistant" : "user"} message:\n${latest.content}`
+}
+
+async function* streamLocalCliText(
+  cli: LocalAICliProtocol,
+  options: LocalCompletionOptions,
+): AsyncGenerator<LocalStreamDelta> {
+  const { model, system, messages, signal } = options
+  const ipcRenderer = typeof window !== "undefined" ? window.electron?.ipcRenderer : undefined
+  const aiService = ipcServices?.ai
+
+  if (!ipcRenderer || !aiService?.startCliStream) {
+    throw new Error(
+      `[${model.providerLabel}] Local CLI providers require the Folo desktop app (Electron).`,
+    )
+  }
+
+  if (signal?.aborted) {
+    throw new DOMException("The operation was aborted.", "AbortError")
+  }
+
+  const requestId = nanoid()
+  const queue: LocalStreamDelta[] = []
+  let done = false
+  let streamError: Error | null = null
+  let notify: (() => void) | null = null
+
+  const wake = () => {
+    if (notify) {
+      const fn = notify
+      notify = null
+      fn()
+    }
+  }
+
+  const handleEvent = (_event: unknown, payload: AICliStreamEvent) => {
+    if (!payload || payload.requestId !== requestId) return
+    if (payload.type === "delta" && payload.delta) {
+      queue.push({
+        type: payload.deltaType === "reasoning" ? "reasoning" : "text",
+        delta: payload.delta,
+      })
+      wake()
+    } else if (payload.type === "end") {
+      done = true
+      wake()
+    } else if (payload.type === "error") {
+      streamError = new Error(
+        `[${model.providerLabel}] ${payload.message || "Local CLI execution failed"}`,
+      )
+      done = true
+      wake()
+    }
+  }
+
+  const handleAbort = () => {
+    streamError = new DOMException("The operation was aborted.", "AbortError")
+    done = true
+    void aiService.abortCliStream?.({ requestId })
+    wake()
+  }
+
+  ipcRenderer.on(AI_CLI_STREAM_IPC_CHANNEL, handleEvent)
+  signal?.addEventListener("abort", handleAbort, { once: true })
+
+  try {
+    await aiService.startCliStream({
+      requestId,
+      cli,
+      commandPath: model.baseURL || null,
+      model: model.modelName === "default" ? null : model.modelName,
+      system,
+      prompt: formatMessagesForCli(messages),
+    })
+
+    while (true) {
+      while (queue.length > 0) {
+        const next = queue.shift()
+        if (next) yield next
+      }
+
+      if (streamError) {
+        throw streamError
+      }
+
+      if (done) {
+        break
+      }
+
+      await new Promise<void>((resolve) => {
+        notify = resolve
+      })
+    }
+  } finally {
+    ipcRenderer.removeListener(AI_CLI_STREAM_IPC_CHANNEL, handleEvent)
+    signal?.removeEventListener("abort", handleAbort)
+    if (!done) {
+      void aiService.abortCliStream?.({ requestId })
+    }
+  }
+}
 
 export interface LocalChatMessage {
   role: "user" | "assistant"
@@ -111,6 +236,11 @@ export async function* streamLocalText(
   options: LocalCompletionOptions,
 ): AsyncGenerator<LocalStreamDelta> {
   const { model, system, messages, temperature = 0.4, maxTokens, signal } = options
+
+  if (isCliByokProvider(model.providerName)) {
+    yield* streamLocalCliText(model.providerName, options)
+    return
+  }
 
   if (model.protocol === "google") {
     const url = resolveGoogleEndpoint(model.baseURL, model.modelName, true)
@@ -325,18 +455,22 @@ export async function testProviderConnection(
     throw new Error("Missing API key")
   }
 
+  const isCli = isCliByokProvider(targetModel.providerName)
   const start = performance.now()
   const reply = await completeLocalText({
     model: targetModel,
     messages: [{ role: "user", content: "Reply with OK only." }],
     temperature: 0,
     maxTokens: 32,
-    signal: AbortSignal.timeout(20_000),
+    signal: AbortSignal.timeout(isCli ? 60_000 : 20_000),
   })
   const latencyMs = Math.round(performance.now() - start)
 
   return {
-    model: targetModel.modelName,
+    model:
+      isCli && targetModel.modelName === "default"
+        ? targetModel.providerLabel
+        : targetModel.modelName,
     latencyMs,
     reply: reply || "OK",
   }

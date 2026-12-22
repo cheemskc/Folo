@@ -9,13 +9,26 @@ import {
   SelectValue,
 } from "@follow/components/ui/select/index.js"
 import type { ByokProviderName, UserByokProviderConfig } from "@follow/shared/settings/interface"
-import { useState } from "react"
+import { useEffect, useState } from "react"
 import { useTranslation } from "react-i18next"
 import { toast } from "sonner"
 
-import { getByokProviderPreset, isByokProviderUsable, testProviderConnection } from "~/lib/local-ai"
+import { ipcServices } from "~/lib/client"
+import type { LocalAICliProtocol } from "~/lib/local-ai"
+import {
+  getByokProviderPreset,
+  isByokProviderUsable,
+  isCliByokProvider,
+  testProviderConnection,
+} from "~/lib/local-ai"
 
 import { PROVIDER_OPTIONS } from "./constants"
+
+interface DetectedCliInfo {
+  command: string
+  installed: boolean
+  executablePath: string | null
+}
 
 interface ByokProviderModalContentProps {
   provider: UserByokProviderConfig | null
@@ -41,7 +54,7 @@ export const ByokProviderModalContent = ({
       option.value === provider?.provider,
   )
 
-  const defaultProvider = provider?.provider ?? availableProviders[0]?.value ?? "openai"
+  const defaultProvider = provider?.provider ?? availableProviders[0]?.value ?? "codex-cli"
 
   const [formData, setFormData] = useState<UserByokProviderConfig>({
     provider: defaultProvider,
@@ -53,8 +66,31 @@ export const ByokProviderModalContent = ({
   })
   const [isApiKeyMissing, setIsApiKeyMissing] = useState(false)
   const [isTesting, setIsTesting] = useState(false)
+  const [detectedClis, setDetectedClis] = useState<
+    Partial<Record<LocalAICliProtocol, DetectedCliInfo>>
+  >({})
+
+  useEffect(() => {
+    let active = true
+    const detect = ipcServices?.ai?.detectLocalClis
+    if (!detect) return
+    void detect()
+      .then((result) => {
+        if (active && result) {
+          setDetectedClis(result)
+        }
+      })
+      .catch(() => {
+        // Ignore detection failures outside Electron
+      })
+    return () => {
+      active = false
+    }
+  }, [])
 
   const activePreset = getByokProviderPreset(formData.provider)
+  const isCli = isCliByokProvider(formData.provider)
+  const activeCliInfo = isCli ? detectedClis[formData.provider] : undefined
 
   const buildCleanedConfig = (): UserByokProviderConfig | null => {
     if (!formData.provider) return null
@@ -62,7 +98,7 @@ export const ByokProviderModalContent = ({
       ...formData,
       name: formData.name?.trim() || null,
       baseURL: formData.baseURL?.trim() || null,
-      apiKey: formData.apiKey?.trim() || null,
+      apiKey: isCli ? null : formData.apiKey?.trim() || null,
       modelName: formData.modelName?.trim() || null,
     }
     if (!isByokProviderUsable(cleaned)) {
@@ -125,6 +161,24 @@ export const ByokProviderModalContent = ({
         </Select>
       </div>
 
+      {isCli && activeCliInfo && (
+        <div
+          className={
+            activeCliInfo.installed
+              ? "rounded-md border border-accent/25 bg-accent/5 px-3 py-2 text-xs text-text-secondary"
+              : "rounded-md border border-orange/30 bg-orange/5 px-3 py-2 text-xs text-orange"
+          }
+        >
+          {activeCliInfo.installed
+            ? t("byok.providers.form.cli_detected", {
+                path: activeCliInfo.executablePath ?? activeCliInfo.command,
+              })
+            : t("byok.providers.form.cli_not_detected", {
+                command: activeCliInfo.command,
+              })}
+        </div>
+      )}
+
       <div className="space-y-2">
         <Label htmlFor="displayName">{t("byok.providers.form.display_name")}</Label>
         <Input
@@ -144,11 +198,17 @@ export const ByokProviderModalContent = ({
       </div>
 
       <div className="space-y-2">
-        <Label htmlFor="baseURL">{t("byok.providers.form.base_url")}</Label>
+        <Label htmlFor="baseURL">
+          {isCli ? t("byok.providers.form.cli_path") : t("byok.providers.form.base_url")}
+        </Label>
         <Input
           id="baseURL"
-          type="url"
-          placeholder={activePreset.defaultBaseURL}
+          type={isCli ? "text" : "url"}
+          placeholder={
+            isCli
+              ? activeCliInfo?.executablePath || activePreset.defaultBaseURL
+              : activePreset.defaultBaseURL
+          }
           value={formData.baseURL ?? ""}
           onChange={(e) => {
             setIsApiKeyMissing(false)
@@ -158,7 +218,9 @@ export const ByokProviderModalContent = ({
             })
           }}
         />
-        <p className="text-xs text-text-secondary">{t("byok.providers.form.base_url_help")}</p>
+        <p className="text-xs text-text-secondary">
+          {isCli ? t("byok.providers.form.cli_path_help") : t("byok.providers.form.base_url_help")}
+        </p>
       </div>
 
       <div className="space-y-2">
@@ -175,30 +237,36 @@ export const ByokProviderModalContent = ({
             })
           }
         />
-        <p className="text-xs text-text-secondary">{t("byok.providers.form.model_name_help")}</p>
+        <p className="text-xs text-text-secondary">
+          {isCli
+            ? t("byok.providers.form.cli_model_help")
+            : t("byok.providers.form.model_name_help")}
+        </p>
       </div>
 
-      <div className="space-y-2">
-        <Label htmlFor="apiKey">{t("byok.providers.form.api_key")}</Label>
-        <Input
-          id="apiKey"
-          type="password"
-          aria-invalid={isApiKeyMissing}
-          placeholder={t("byok.providers.form.api_key_placeholder")}
-          value={formData.apiKey ?? ""}
-          onChange={(e) => {
-            setIsApiKeyMissing(false)
-            setFormData({
-              ...formData,
-              apiKey: e.target.value || null,
-            })
-          }}
-        />
-        {isApiKeyMissing && (
-          <p className="text-xs text-red">{t("byok.providers.form.api_key_required")}</p>
-        )}
-        <p className="text-xs text-text-secondary">{t("byok.providers.form.api_key_help")}</p>
-      </div>
+      {!isCli && (
+        <div className="space-y-2">
+          <Label htmlFor="apiKey">{t("byok.providers.form.api_key")}</Label>
+          <Input
+            id="apiKey"
+            type="password"
+            aria-invalid={isApiKeyMissing}
+            placeholder={t("byok.providers.form.api_key_placeholder")}
+            value={formData.apiKey ?? ""}
+            onChange={(e) => {
+              setIsApiKeyMissing(false)
+              setFormData({
+                ...formData,
+                apiKey: e.target.value || null,
+              })
+            }}
+          />
+          {isApiKeyMissing && (
+            <p className="text-xs text-red">{t("byok.providers.form.api_key_required")}</p>
+          )}
+          <p className="text-xs text-text-secondary">{t("byok.providers.form.api_key_help")}</p>
+        </div>
+      )}
 
       <div className="flex items-center justify-between gap-2 pt-1">
         <Button

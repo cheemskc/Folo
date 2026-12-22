@@ -3,7 +3,12 @@ import { Tooltip, TooltipContent, TooltipTrigger } from "@follow/components/ui/t
 import type { UserByokProviderConfig } from "@follow/shared/settings/interface"
 import { useTranslation } from "react-i18next"
 
-import { getByokProviderPreset, isByokProviderUsable, parseProviderModelList } from "~/lib/local-ai"
+import {
+  getByokProviderPreset,
+  isByokProviderUsable,
+  isCliByokProvider,
+  parseProviderModelList,
+} from "~/lib/local-ai"
 
 interface ByokProviderItemProps {
   provider: UserByokProviderConfig
@@ -15,6 +20,7 @@ export const ByokProviderItem = ({ provider, onEdit, onDelete }: ByokProviderIte
   const { t } = useTranslation("ai")
 
   const preset = getByokProviderPreset(provider.provider)
+  const isCli = isCliByokProvider(provider.provider)
   const providerLabel = provider.name?.trim() || preset.label
   const usable = isByokProviderUsable(provider)
   const models = parseProviderModelList(provider)
@@ -26,6 +32,12 @@ export const ByokProviderItem = ({ provider, onEdit, onDelete }: ByokProviderIte
         <div className="min-w-0 flex-1 space-y-1.5">
           <div className="flex flex-wrap items-center gap-2">
             <h4 className="text-sm font-medium text-text">{providerLabel}</h4>
+            {isCli && (
+              <span className="inline-flex items-center gap-1 rounded bg-fill-secondary px-1.5 py-0.5 text-[11px] text-text-secondary">
+                <i className="i-mgc-terminal-box-cute-re size-3" />
+                {t("byok.providers.local_cli")}
+              </span>
+            )}
             {provider.name?.trim() && (
               <span className="rounded bg-fill-secondary px-1.5 py-0.5 text-[11px] text-text-secondary">
                 {preset.label}

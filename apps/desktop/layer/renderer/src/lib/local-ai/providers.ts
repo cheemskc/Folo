@@ -3,7 +3,12 @@ import type { ConfigResponse } from "@follow-app/client-sdk"
 
 import { getAISettings, useAISettingValue } from "~/atoms/settings/ai"
 
-export type LocalAIProtocol = "openai" | "google" | "anthropic"
+export type LocalAICliProtocol = "codex-cli" | "agy-cli" | "claude-cli"
+export type LocalAIProtocol = "openai" | "google" | "anthropic" | LocalAICliProtocol
+
+export const isCliByokProvider = (provider: ByokProviderName): provider is LocalAICliProtocol => {
+  return provider === "codex-cli" || provider === "agy-cli" || provider === "claude-cli"
+}
 
 export interface ByokProviderPreset {
   value: ByokProviderName
@@ -13,9 +18,37 @@ export interface ByokProviderPreset {
   modelPlaceholder: string
   protocol: LocalAIProtocol
   allowMultiple?: boolean
+  isCli?: boolean
 }
 
 export const BYOK_PROVIDER_PRESETS: readonly ByokProviderPreset[] = [
+  {
+    value: "codex-cli",
+    label: "Codex CLI (Local)",
+    defaultBaseURL: "codex",
+    defaultModel: "default",
+    modelPlaceholder: "default (or e.g. o3, gpt-5)",
+    protocol: "codex-cli",
+    isCli: true,
+  },
+  {
+    value: "agy-cli",
+    label: "Antigravity CLI / agy (Local)",
+    defaultBaseURL: "agy",
+    defaultModel: "default",
+    modelPlaceholder: "default",
+    protocol: "agy-cli",
+    isCli: true,
+  },
+  {
+    value: "claude-cli",
+    label: "Claude Code CLI (Local)",
+    defaultBaseURL: "claude",
+    defaultModel: "default",
+    modelPlaceholder: "default (or e.g. sonnet, haiku)",
+    protocol: "claude-cli",
+    isCli: true,
+  },
   {
     value: "openai",
     label: "OpenAI",
@@ -95,6 +128,7 @@ export const isLocalhostBaseURL = (baseURL?: string | null): boolean => {
 }
 
 export const isByokProviderUsable = (config: UserByokProviderConfig): boolean => {
+  if (isCliByokProvider(config.provider)) return true
   const hasKey = Boolean(config.apiKey?.trim())
   if (hasKey) return true
   return config.provider === "openai-compatible" && isLocalhostBaseURL(config.baseURL)
@@ -115,15 +149,18 @@ export interface ResolvedLocalModel {
 
 const mapProviderIconPrefix = (provider: ByokProviderName): string => {
   switch (provider) {
+    case "codex-cli":
     case "openai":
     case "openai-compatible":
     case "openrouter":
     case "vercel-ai-gateway": {
       return "openai"
     }
+    case "agy-cli":
     case "google": {
       return "google"
     }
+    case "claude-cli":
     case "anthropic": {
       return "anthropic"
     }
@@ -153,7 +190,10 @@ export const buildResolvedModelsForProvider = (
   if (!isByokProviderUsable(config)) return []
 
   const preset = getByokProviderPreset(config.provider)
-  const baseURL = (config.baseURL?.trim() || preset.defaultBaseURL).replace(/\/+$/, "")
+  const isCli = isCliByokProvider(config.provider)
+  const baseURL = isCli
+    ? config.baseURL?.trim() || ""
+    : (config.baseURL?.trim() || preset.defaultBaseURL).replace(/\/+$/, "")
   const apiKey = config.apiKey?.trim() || "local"
   const customLabel = config.name?.trim() || preset.label
   const iconPrefix = mapProviderIconPrefix(config.provider)
@@ -167,9 +207,15 @@ export const buildResolvedModelsForProvider = (
 
   return models.map((modelName) => {
     const suffix = providerIndex > 0 ? `#${providerIndex + 1}` : ""
+    const modelIdSegment = isCli
+      ? modelName === "default"
+        ? config.provider
+        : `${config.provider}:${modelName}`
+      : modelName
+    const label = isCli && modelName === "default" ? customLabel : `${modelName} (${customLabel})`
     return {
-      id: `${iconPrefix}/${modelName}${suffix}`,
-      label: `${modelName} (${customLabel})`,
+      id: `${iconPrefix}/${modelIdSegment}${suffix}`,
+      label,
       modelName,
       providerName: config.provider,
       providerLabel: customLabel,

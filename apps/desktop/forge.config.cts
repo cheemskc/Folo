@@ -1,3 +1,4 @@
+import { execFileSync } from "node:child_process"
 import crypto from "node:crypto"
 import fs, { readdirSync } from "node:fs"
 import { cp, readdir, rm } from "node:fs/promises"
@@ -180,25 +181,29 @@ const config: ForgeConfig = {
     extendInfo: {
       ITSAppUsesNonExemptEncryption: false,
     },
-    osxSign: {
-      optionsForFile:
-        platform === "mas"
-          ? (filePath) => {
-              const entitlements = filePath.includes(".app/")
-                ? "build/entitlements.mas.child.plist"
-                : "build/entitlements.mas.plist"
-              return {
-                hardenedRuntime: false,
-                entitlements,
-              }
-            }
-          : () => ({
-              entitlements: "build/entitlements.mac.plist",
-            }),
-      keychain: process.env.OSX_SIGN_KEYCHAIN_PATH,
-      identity: process.env.OSX_SIGN_IDENTITY,
-      provisioningProfile: process.env.OSX_SIGN_PROVISIONING_PROFILE_PATH,
-    },
+    ...(process.env.OSX_SIGN_IDENTITY
+      ? {
+          osxSign: {
+            optionsForFile:
+              platform === "mas"
+                ? (filePath) => {
+                    const entitlements = filePath.includes(".app/")
+                      ? "build/entitlements.mas.child.plist"
+                      : "build/entitlements.mas.plist"
+                    return {
+                      hardenedRuntime: false,
+                      entitlements,
+                    }
+                  }
+                : () => ({
+                    entitlements: "build/entitlements.mac.plist",
+                  }),
+            keychain: process.env.OSX_SIGN_KEYCHAIN_PATH,
+            identity: process.env.OSX_SIGN_IDENTITY,
+            provisioningProfile: process.env.OSX_SIGN_PROVISIONING_PROFILE_PATH,
+          },
+        }
+      : {}),
     ...(process.env.APPLE_ID &&
       process.env.APPLE_PASSWORD &&
       process.env.APPLE_TEAM_ID && {
@@ -339,8 +344,29 @@ const config: ForgeConfig = {
     // Fails the build if a package has cookie encryption off, or ships source maps in production
     postPackage: async (config, { platform, outputPaths }) => {
       for (const outputPath of outputPaths) {
+        const appPath = getPackagedAppPath({
+          outputPath,
+          platform,
+          name: config.packagerConfig.name!,
+        })
+        if (platform === "darwin" && !process.env.OSX_SIGN_IDENTITY) {
+          // Re-sign ad-hoc after cleanSources & FusesPlugin so Apple Silicon validates the bundle cleanly
+          execFileSync(
+            "codesign",
+            [
+              "--force",
+              "--deep",
+              "--sign",
+              "-",
+              "--entitlements",
+              "build/entitlements.mac.plist",
+              appPath,
+            ],
+            { stdio: "inherit" },
+          )
+        }
         const problems = await checkPackagedApp({
-          appPath: getPackagedAppPath({ outputPath, platform, name: config.packagerConfig.name! }),
+          appPath,
           allowSourceMaps: isStaging,
         })
         if (problems.length > 0) {

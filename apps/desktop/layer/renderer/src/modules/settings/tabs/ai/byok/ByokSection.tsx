@@ -3,16 +3,26 @@ import { Label } from "@follow/components/ui/label/index.jsx"
 import { Switch } from "@follow/components/ui/switch/index.jsx"
 import type { UserByokProviderConfig } from "@follow/shared/settings/interface"
 import { useQueryClient } from "@tanstack/react-query"
-import { useId } from "react"
+import { useEffect, useId, useState } from "react"
 import { useTranslation } from "react-i18next"
 import { toast } from "sonner"
 
 import { getAISettings, setAISetting, useAISettingValue } from "~/atoms/settings/ai"
 import { useDialog, useModalStack } from "~/components/ui/modal/stacked/hooks"
+import { ipcServices } from "~/lib/client"
+import type { LocalAICliProtocol } from "~/lib/local-ai"
+import { getByokProviderPreset } from "~/lib/local-ai"
 
 import { ByokProviderItem } from "./ByokProviderItem"
 import { ByokProviderModalContent } from "./ByokProviderModalContent"
 import { PROVIDER_OPTIONS } from "./constants"
+
+interface DetectedCliItem {
+  cli: LocalAICliProtocol
+  command: string
+  installed: boolean
+  executablePath: string | null
+}
 
 export const ByokSection = () => {
   const { t } = useTranslation("ai")
@@ -22,6 +32,50 @@ export const ByokSection = () => {
   const { ask } = useDialog()
   const queryClient = useQueryClient()
   const enabledSwitchId = useId()
+  const [detectedClis, setDetectedClis] = useState<DetectedCliItem[]>([])
+
+  useEffect(() => {
+    let active = true
+    const detect = ipcServices?.ai?.detectLocalClis
+    if (!detect) return
+    void detect()
+      .then((result) => {
+        if (!active || !result) return
+        setDetectedClis(Object.values(result).filter((item) => item.installed))
+      })
+      .catch(() => {
+        // Ignore outside Electron
+      })
+    return () => {
+      active = false
+    }
+  }, [])
+
+  const quickAddClis = detectedClis.filter(
+    (item) => !byok.providers.some((p) => p.provider === item.cli),
+  )
+
+  const handleQuickAddCli = (item: DetectedCliItem) => {
+    const currentByok = getAISettings().byok ?? { enabled: false, providers: [] }
+    if (currentByok.providers.some((p) => p.provider === item.cli)) return
+    setAISetting("byok", {
+      ...currentByok,
+      enabled: true,
+      providers: [
+        ...currentByok.providers,
+        {
+          provider: item.cli,
+          name: null,
+          baseURL: item.executablePath,
+          apiKey: null,
+          modelName: null,
+          headers: {},
+        },
+      ],
+    })
+    refreshAIConfig()
+    toast.success(t("byok.providers.added"))
+  }
 
   const refreshAIConfig = () => {
     void queryClient.invalidateQueries({ queryKey: ["aiConfiguration"] })
@@ -146,6 +200,28 @@ export const ByokSection = () => {
               </Button>
             )}
           </div>
+
+          {quickAddClis.length > 0 && (
+            <div className="flex flex-wrap items-center gap-2 rounded-lg border border-border/70 bg-fill-tertiary/50 px-3 py-2">
+              <span className="text-xs text-text-secondary">
+                {t("byok.providers.quick_add_cli")}
+              </span>
+              {quickAddClis.map((item) => {
+                const preset = getByokProviderPreset(item.cli)
+                return (
+                  <Button
+                    key={item.cli}
+                    variant="outline"
+                    size="sm"
+                    onClick={() => handleQuickAddCli(item)}
+                  >
+                    <i className="i-mgc-terminal-box-cute-re mr-1.5 size-3.5" />
+                    {preset.label}
+                  </Button>
+                )
+              })}
+            </div>
+          )}
 
           {byok.providers.length === 0 && (
             <div className="py-8 text-center">
